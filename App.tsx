@@ -1,47 +1,83 @@
-import { useState } from 'react';
-import { ScrollView, StatusBar, StyleSheet, Text } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { ThemePicker } from './src/ThemePicker';
-import { defaultTheme } from './src/themes';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Screen } from './src/components/Screen';
+import { LibraryScreen } from './src/library/LibraryScreen';
+import { WelcomeScreen } from './src/onboarding/WelcomeScreen';
+import { SettingsScreen } from './src/settings/SettingsScreen';
+import { loadTheme, saveTheme } from './src/theme/themeStorage';
+import { defaultTheme, type Theme } from './src/theme/themes';
 
-function App() {
-  const [theme, setTheme] = useState(defaultTheme);
+type Destination = 'loading' | 'welcome' | 'settings' | 'library';
+
+function ArrodeRead() {
+  const [screen, setScreen] = useState<Destination>('loading');
+  const [theme, setTheme] = useState<Theme>();
+  const [temporary, setTemporary] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    async function restore() {
+      try {
+        const saved = await loadTheme();
+        if (active) {
+          setTheme(saved);
+          setScreen(saved ? 'library' : 'welcome');
+        }
+      } catch {
+        if (active) {
+          setScreen('welcome');
+        }
+      }
+    }
+
+    restore();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function confirmTheme(choice: Theme) {
+    try {
+      await saveTheme(choice);
+      setTemporary(false);
+    } catch {
+      setTemporary(true);
+    }
+    setTheme(choice);
+    setScreen('library');
+  }
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
-      <SafeAreaView
-        style={[styles.screen, { backgroundColor: theme.background }]}
-      >
-        <ScrollView contentContainerStyle={styles.container}>
-          <Text
-            accessibilityRole="header"
-            style={[styles.title, { color: theme.accent }]}
-          >
-            ArrodeRead
-          </Text>
-          <ThemePicker theme={theme} onSelect={setTheme} />
-        </ScrollView>
-      </SafeAreaView>
+      {screen === 'loading' && (
+        <Screen theme={defaultTheme}>
+          <ActivityIndicator
+            accessibilityLabel="Loading settings"
+            color={defaultTheme.accent}
+          />
+        </Screen>
+      )}
+      {screen === 'welcome' && (
+        <WelcomeScreen onStart={() => setScreen('settings')} />
+      )}
+      {screen === 'settings' && (
+        <SettingsScreen
+          currentTheme={theme}
+          onConfirm={confirmTheme}
+          onBack={() => setScreen(theme ? 'library' : 'welcome')}
+        />
+      )}
+      {screen === 'library' && theme && (
+        <LibraryScreen
+          theme={theme}
+          temporary={temporary}
+          onSettings={() => setScreen('settings')}
+        />
+      )}
     </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-  container: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    marginBottom: 36,
-  },
-});
-
-export default App;
+export default ArrodeRead;

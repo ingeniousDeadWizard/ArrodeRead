@@ -9,17 +9,43 @@ export type Theme = {
 };
 
 export const defaultTheme: Theme = {
-  id: 'charcoal',
-  name: 'Charcoal',
+  id: 'mono',
+  name: 'Mono',
+  background: '#000000',
+  surface: '#242424',
+  text: '#EEEEEE',
+  accent: '#FFFFFF',
+  dark: true,
+};
+
+const lavender: Theme = {
+  id: 'lavender',
+  name: 'Lavender',
   background: '#19191B',
   surface: '#303033',
   text: '#F7F4EE',
-  accent: '#FF9800',
+  accent: '#BDAEFF',
   dark: true,
 };
 
 export const themes: Theme[] = [
   defaultTheme,
+  lavender,
+  {
+    ...lavender,
+    id: 'charcoal',
+    name: 'Charcoal',
+    accent: '#FF9800',
+  },
+  {
+    id: 'midnight',
+    name: 'Midnight',
+    background: '#0D0226',
+    surface: '#291A48',
+    text: '#F3EEFF',
+    accent: '#B6AAFF',
+    dark: true,
+  },
   {
     id: 'teal',
     name: 'Teal',
@@ -37,14 +63,5 @@ export const themes: Theme[] = [
     text: '#3E3026',
     accent: '#94461F',
     dark: false,
-  },
-  {
-    id: 'mono',
-    name: 'Mono',
-    background: '#000000',
-    surface: '#242424',
-    text: '#EEEEEE',
-    accent: '#FFFFFF',
-    dark: true,
   },
 ];

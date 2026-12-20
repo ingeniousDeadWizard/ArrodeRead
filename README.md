@@ -5,10 +5,13 @@ without ads. The goal is to let readers organize a book on multiple shelves
 without duplicating the file, then customize each shelf's layout, background,
 and cover sizes.
 
-**Current status** — Preview Charcoal, Teal, Paper, and Mono in the theme
-picker. Restarting the app resets the preview to Charcoal. Book import,
-reading, and custom shelves are planned. The instructions below build the
-development version from source.
+**Current status** — First-time readers see a welcome screen, choose a theme,
+and enter an empty library. The app saves the choice locally and opens the
+library directly on later launches. Settings lets readers change the theme.
+The default Mono theme pairs a black background with white accents. The logo
+inside the app follows the selected theme. The Android launcher icon stays
+white on black.
+Book import, reading, and custom shelves are planned.
 
 ## Run on Android
 
@@ -89,11 +92,16 @@ for more connection troubleshooting.
 | Path | Purpose |
 | --- | --- |
 | [index.js](index.js) | Registers the root component under the name in [app.json](app.json). |
-| [App.tsx](App.tsx) | Manages the selected theme and renders the screen. |
-| [src/](src/) | Theme palettes and the reusable theme picker. |
+| [App.tsx](App.tsx) | Restores the saved theme and chooses which screen to show. |
+| [assets/logos/](assets/logos/) | Original artwork and the transparent mark used in the app and launcher. |
+| [src/onboarding/](src/onboarding/) | Welcome screen for first-time readers. |
+| [src/settings/](src/settings/) | Settings screen shared by setup and the library. |
+| [src/library/](src/library/) | Library screen and its empty state. |
+| [src/theme/](src/theme/) | Palettes, theme picker, and local theme storage. |
+| [src/components/](src/components/) | Shared layout, buttons, and illustrations. |
 | [android/](android/) | Android app, native Kotlin entry points, Gradle configuration, and wrapper. |
 | [ios/](ios/) | iOS template files. Development currently targets Android. |
-| [__tests__/](__tests__/) | Jest tests for the default theme and switching between themes. |
+| [__tests__/](__tests__/) | Jest tests for first launch, theme changes, and returning readers. |
 | [package.json](package.json) | npm scripts and dependencies. |
 | [tsconfig.json](tsconfig.json) | TypeScript checks for application and test code. |
 | [metro.config.js](metro.config.js) and [babel.config.js](babel.config.js) | JavaScript bundling and source transformation. |

@@ -4,9 +4,10 @@ import { themes, type Theme } from './themes';
 type ThemePickerProps = {
   theme: Theme;
   onSelect: (option: Theme) => void;
+  disabled?: boolean;
 };
 
-export function ThemePicker({ theme, onSelect }: ThemePickerProps) {
+export function ThemePicker({ theme, onSelect, disabled }: ThemePickerProps) {
   return (
     <>
       <Text style={[styles.caption, { color: theme.text }]}>
@@ -20,7 +21,8 @@ export function ThemePicker({ theme, onSelect }: ThemePickerProps) {
               key={option.id}
               accessibilityRole="radio"
               accessibilityLabel={option.name}
-              accessibilityState={{ checked: selected }}
+              accessibilityState={{ checked: selected, disabled }}
+              disabled={disabled}
               onPress={() => onSelect(option)}
               style={styles.option}
             >
@@ -64,9 +66,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
+    maxWidth: 288,
     gap: 12,
   },
   option: {
+    minWidth: 84,
     alignItems: 'center',
     gap: 8,
   },
