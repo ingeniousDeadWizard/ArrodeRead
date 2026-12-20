@@ -5,9 +5,10 @@ without ads. The goal is to let readers organize a book on multiple shelves
 without duplicating the file, then customize each shelf's layout, background,
 and cover sizes.
 
-**Current status** — The app opens to the React Native starter screen.
-Book import, reading, and custom shelves are planned. The instructions below
-build the development version from source.
+**Current status** — Preview Charcoal, Teal, Paper, and Mono in the theme
+picker. Restarting the app resets the preview to Charcoal. Book import,
+reading, and custom shelves are planned. The instructions below build the
+development version from source.
 
 ## Run on Android
 
@@ -29,8 +30,8 @@ Install the SDK packages specified in [android/build.gradle](android/build.gradl
 and review the license prompts.
 
 ```bash
-sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;28.2.13676358"
-sdkmanager --licenses
+android --no-metrics --sdk="$ANDROID_HOME" sdk install \
+  platform-tools platforms/android-37.0 build-tools/37.0.0 ndk/28.2.13676358
 ```
 
 ### 2. Install the project
@@ -88,10 +89,11 @@ for more connection troubleshooting.
 | Path | Purpose |
 | --- | --- |
 | [index.js](index.js) | Registers the root component under the name in [app.json](app.json). |
-| [App.tsx](App.tsx) | Renders the first screen. Start here to change the interface. |
+| [App.tsx](App.tsx) | Manages the selected theme and renders the screen. |
+| [src/](src/) | Theme palettes and the reusable theme picker. |
 | [android/](android/) | Android app, native Kotlin entry points, Gradle configuration, and wrapper. |
 | [ios/](ios/) | iOS template files. Development currently targets Android. |
-| [__tests__/](__tests__/) | Jest tests, including the starter render check. |
+| [__tests__/](__tests__/) | Jest tests for the default theme and switching between themes. |
 | [package.json](package.json) | npm scripts and dependencies. |
 | [tsconfig.json](tsconfig.json) | TypeScript checks for application and test code. |
 | [metro.config.js](metro.config.js) and [babel.config.js](babel.config.js) | JavaScript bundling and source transformation. |

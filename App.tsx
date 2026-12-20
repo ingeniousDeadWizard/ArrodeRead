@@ -1,44 +1,46 @@
-/**
- * Sample React Native App
- * https://github.com/facebook/react-native
- *
- * @format
- */
-
-import { NewAppScreen } from '@react-native/new-app-screen';
-import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import { useState } from 'react';
+import { ScrollView, StatusBar, StyleSheet, Text } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { ThemePicker } from './src/ThemePicker';
+import { defaultTheme } from './src/themes';
 
 function App() {
-  const isDarkMode = useColorScheme() === 'dark';
+  const [theme, setTheme] = useState(defaultTheme);
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <AppContent />
+      <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
+      <SafeAreaView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+      >
+        <ScrollView contentContainerStyle={styles.container}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { color: theme.accent }]}
+          >
+            ArrodeRead
+          </Text>
+          <ThemePicker theme={theme} onSelect={setTheme} />
+        </ScrollView>
+      </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
-function AppContent() {
-  const safeAreaInsets = useSafeAreaInsets();
-
-  return (
-    <View style={styles.container}>
-      <NewAppScreen
-        templateFileName="App.tsx"
-        safeAreaInsets={safeAreaInsets}
-      />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
+  },
+  container: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    marginBottom: 36,
   },
 });
 
