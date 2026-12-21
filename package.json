@@ -2,6 +2,14 @@
   "name": "ArrodeRead",
   "version": "0.0.1",
   "private": true,
+  "codegenConfig": {
+    "name": "ArrodeReadSpec",
+    "type": "modules",
+    "jsSrcsDir": "src/documents",
+    "android": {
+      "javaPackageName": "com.arroderead"
+    }
+  },
   "scripts": {
     "android": "react-native run-android",
     "ios": "react-native run-ios",
@@ -12,6 +20,7 @@
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^3.2.1",
+    "@react-native-documents/picker": "^12.1.0",
     "@react-native/new-app-screen": "0.89.1",
     "react": "19.3.0",
     "react-native": "0.89.1",

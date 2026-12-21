@@ -1,0 +1,7 @@
+{
+  "EPUB": { "discover": true, "types": ["application/epub+zip"] },
+  "PDF": { "discover": true, "types": ["application/pdf"] },
+  "FB2": { "discover": true, "types": ["application/x-fictionbook+xml", "application/fb2+xml", "application/xml", "text/xml"] },
+  "FB2.ZIP": { "discover": true, "types": ["application/zip", "application/x-zip-compressed"] },
+  "TXT": { "discover": false, "types": ["text/plain"] }
+}
