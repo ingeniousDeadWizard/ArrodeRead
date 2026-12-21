@@ -1,9 +1,19 @@
 import React from 'react';
-import { Alert, StyleSheet, Switch, Text } from 'react-native';
+import {
+  AccessibilityInfo,
+  Alert,
+  Animated,
+  BackHandler,
+  StyleSheet,
+  Switch,
+  Text,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import App from '../App';
+import { addFirstBook } from '../src/onboarding/addFirstBook';
+import { parseReaderSettings } from '../src/reader/preferences';
 import launcherIcon from '../src/settings/NativeLauncherIcon';
 import { LibraryScreen } from '../src/library/LibraryScreen';
 import { ThemePicker } from '../src/theme/ThemePicker';
@@ -18,6 +28,10 @@ jest.mock('@react-native-async-storage/async-storage', () => {
   const storage = { getMany: jest.fn(), setMany: jest.fn() };
   return { createAsyncStorage: () => storage };
 });
+
+jest.mock('../src/onboarding/addFirstBook', () => ({
+  addFirstBook: jest.fn(),
+}));
 
 jest.mock('../src/settings/NativeLauncherIcon', () => ({
   setIcon: jest.fn().mockResolvedValue(undefined),
@@ -80,7 +94,7 @@ test('first launch uses Lavender and previews the logo in every theme', async ()
     height: 104,
   });
   await press('Get Started');
-  expect(heading()).toBe('Settings');
+  expect(heading()).toBe('Make it yours');
   expect(background()).toBe(defaultTheme.background);
   for (const theme of themes) {
     await press(theme.name, 'radio');
@@ -104,6 +118,103 @@ test('first launch uses Lavender and previews the logo in every theme', async ()
   expect(storage.setMany).not.toHaveBeenCalled();
 });
 
+test('reading preview follows the selected style, survives Back and saves only at the end', async () => {
+  const listener = jest.spyOn(BackHandler, 'addEventListener');
+  await launch();
+  await press('Get Started');
+  await press('Teal', 'radio');
+  await press('Continue');
+  expect(heading()).toBe('Find your reading comfort');
+  await press('Page color Paper', 'radio');
+  await press('Typeface Serif', 'radio');
+  await press('Increase font size');
+  const sample = () =>
+    StyleSheet.flatten(
+      renderer.root
+        .findAllByType(Text)
+        .find(
+          node =>
+            node.props.children ===
+            'The rain had stopped. She turned the page.',
+        )!.props.style,
+    );
+  expect(sample()).toMatchObject({
+    fontSize: 21,
+    fontFamily: 'serif',
+    color: '#3E3026',
+  });
+  await press('Continue');
+  expect(heading()).toBe('Your library awaits');
+  act(() => {
+    listener.mock.calls[listener.mock.calls.length - 1][1]({
+      type: 'hardwareBackPress',
+      timeStamp: 1,
+    });
+  });
+  expect(heading()).toBe('Find your reading comfort');
+  expect(sample().fontSize).toBe(21);
+  await press('Back');
+  expect(logoColor()).toBe('#59D6C3');
+  await press('Continue');
+  await press('Continue');
+  expect(storage.setMany).not.toHaveBeenCalled();
+  expect(setIcon).not.toHaveBeenCalled();
+  storage.getMany.mockResolvedValueOnce({
+    preferences: JSON.stringify({ brightness: 0.7 }),
+  });
+  await press('Explore Library');
+  expect(heading()).toBe('Library');
+  expect(addFirstBook).not.toHaveBeenCalled();
+  expect(
+    parseReaderSettings(storage.setMany.mock.calls[0][0].preferences),
+  ).toMatchObject({
+    palette: 'Paper',
+    font: 'serif',
+    size: 21,
+    brightness: 0.7,
+  });
+  expect(setIcon).toHaveBeenCalledWith('teal');
+});
+
+test('Skip discards preview changes and cancelled or failed picks leave setup open', async () => {
+  await launch();
+  await press('Get Started');
+  await press('Continue');
+  await press('Increase font size');
+  await press('Skip');
+  jest
+    .mocked(addFirstBook)
+    .mockResolvedValueOnce({ added: false, message: '' })
+    .mockResolvedValueOnce({ added: false, message: 'Choose another book.' })
+    .mockResolvedValueOnce({ added: true, message: '' });
+  await press('Add your first book');
+  expect(heading()).toBe('Your library awaits');
+  expect(
+    renderer.root.findAllByProps({ accessibilityRole: 'alert' }),
+  ).toHaveLength(0);
+  await press('Add your first book');
+  expect(hasText('Choose another book.')).toBe(true);
+  expect(storage.setMany).not.toHaveBeenCalled();
+  await press('Add your first book');
+  expect(heading()).toBe('Library');
+  expect(storage.setMany).toHaveBeenCalledTimes(1);
+  expect(storage.setMany).toHaveBeenCalledWith(
+    expect.objectContaining({ themeId: 'lavender' }),
+  );
+});
+
+test('reduced motion skips logo and screen transitions', async () => {
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
+  const timing = jest.spyOn(Animated, 'timing');
+  await launch();
+  await press('Get Started');
+  await press('Continue');
+  expect(heading()).toBe('Find your reading comfort');
+  expect(timing).not.toHaveBeenCalled();
+});
+
 test('a saved Charcoal choice keeps the orange logo when previewing and canceling', async () => {
   storage.getMany.mockResolvedValue({ themeId: 'charcoal' });
   await launch();
@@ -121,7 +232,7 @@ test('a saved Charcoal choice keeps the orange logo when previewing and cancelin
   expect(storage.setMany).not.toHaveBeenCalled();
 });
 
-test('setup only asks for a theme and starts with one book', async () => {
+test('setup keeps advanced settings out of the theme step and starts with one book', async () => {
   await launch();
   await press('Get Started');
   expect(hasText('Choose a theme')).toBe(true);
@@ -129,7 +240,9 @@ test('setup only asks for a theme and starts with one book', async () => {
   expect(hasText('Continue Reading')).toBe(false);
   expect(hasText('One book')).toBe(false);
   expect(hasText('Three books')).toBe(false);
-  await press('Open Library');
+  await press('Continue');
+  await press('Skip');
+  await press('Explore Library');
   expect(hasText('Continue Reading')).toBe(true);
   expect(recentLabels()).toEqual([]);
   await press('Open menu');
@@ -146,7 +259,9 @@ test('a confirmed theme survives a restart and skips setup', async () => {
   await launch();
   await press('Get Started');
   await press('Paper', 'radio');
-  await press('Open Library');
+  await press('Continue');
+  await press('Skip');
+  await press('Explore Library');
   expect(heading()).toBe('Library');
   expect(storage.setMany).toHaveBeenCalledWith({
     matchAppIcon: 'true',
@@ -227,7 +342,9 @@ test('an Android icon error keeps the saved theme and retries on launch', async 
   await launch();
   await press('Get Started');
   await press('Midnight', 'radio');
-  await press('Open Library');
+  await press('Continue');
+  await press('Skip');
+  await press('Explore Library');
   expect(heading()).toBe('Library');
   expect(alert).toHaveBeenCalledWith(
     'Couldn’t update the app icon',
@@ -247,7 +364,9 @@ test('an unknown saved ID lets the reader start over with Lavender', async () =>
   await launch();
   expect(heading()).toBe('Welcome, dear reader.');
   await press('Get Started');
-  await press('Open Library');
+  await press('Continue');
+  await press('Skip');
+  await press('Explore Library');
   expect(storage.setMany).toHaveBeenCalledWith({
     matchAppIcon: 'true',
     themeId: 'lavender',
@@ -260,7 +379,9 @@ test('storage failure allows temporary use and a later retry', async () => {
   storage.setMany.mockRejectedValueOnce(new Error('Cannot write'));
   await launch();
   await press('Get Started');
-  await press('Open Library');
+  await press('Continue');
+  await press('Skip');
+  await press('Explore Library');
   expect(heading()).toBe('Library');
   expect(
     renderer.root.findByProps({ accessibilityRole: 'alert' }).props.children,

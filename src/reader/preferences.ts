@@ -151,6 +151,16 @@ export function parseReaderSettings(raw?: string | null) {
   return result;
 }
 
+export type ReadingStyle = Pick<ReaderPreferences, 'font' | 'palette' | 'size'>;
+
+export async function saveReadingStyle(style: ReadingStyle) {
+  const { preferences } = await storage.getMany(['preferences']);
+  const previous = parseReaderSettings(preferences);
+  await storage.setMany({
+    preferences: JSON.stringify({ ...previous, ...style }),
+  });
+}
+
 export function useReaderPreferences(id: string) {
   const [settings, setSettings] = useState(defaults);
   const latest = useRef(defaults);

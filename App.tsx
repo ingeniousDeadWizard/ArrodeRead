@@ -11,7 +11,7 @@ import {
   sampleShelves,
   selectSampleBook,
 } from './src/library/sampleLibrary';
-import { WelcomeScreen } from './src/onboarding/WelcomeScreen';
+import { Onboarding } from './src/onboarding/Onboarding';
 import { SettingsScreen } from './src/settings/SettingsScreen';
 import launcherIcon from './src/settings/NativeLauncherIcon';
 import {
@@ -104,14 +104,12 @@ function ArrodeRead() {
           />
         </Screen>
       )}
-      {screen === 'welcome' && (
-        <WelcomeScreen onStart={() => setScreen('settings')} />
-      )}
-      {screen === 'settings' && (
+      {screen === 'welcome' && <Onboarding onFinish={confirmSettings} />}
+      {screen === 'settings' && preferences && (
         <SettingsScreen
           current={preferences}
           onConfirm={confirmSettings}
-          onBack={() => setScreen(preferences ? settingsOrigin : 'welcome')}
+          onBack={() => setScreen(settingsOrigin)}
         />
       )}
       {screen === 'documents' && preferences && (

@@ -85,6 +85,7 @@ test('keeps an existing grant when the same URI is selected again', async () => 
   selectFile.mockResolvedValue([{ ...file, name: 'Renamed.pdf', size: 0 }]);
   expect(await importBook([reference], saveBook)).toEqual({
     status: 'duplicate',
+    uri: file.uri,
   });
   expect(saveBook).not.toHaveBeenCalled();
   expect(release).not.toHaveBeenCalled();

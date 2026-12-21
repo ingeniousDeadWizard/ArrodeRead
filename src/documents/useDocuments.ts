@@ -1,30 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, PermissionsAndroid } from 'react-native';
 import { useCatalogActions } from './useCatalogActions';
-import { importBook } from '../library/importBook';
+import { importMessages, pickDocument, supportedFormats } from './pickDocument';
 import { useCatalogBooks } from './useCatalogBooks';
 import catalog, { type CatalogBook } from './NativeBookCatalog';
-import {
-  defaultDiscovery,
-  formats,
-  legacyFormats,
-  type Format,
-} from './formats';
-
-const messages = {
-  imported: 'Added to All Documents.',
-  duplicate: 'This document is already listed.',
-  cancelled: '',
-  unsupported: 'Choose a nonempty file in a supported book format.',
-  unavailable: 'Rebuild the Android app to enable file selection.',
-  pickFailed: 'Couldn’t select the document. Please try again.',
-  accessDenied: 'Couldn’t keep access to this file. Try a local file.',
-  saveFailed: 'Couldn’t save this document. Try again.',
-};
+import { defaultDiscovery, type Format } from './formats';
 
 export function useDocuments(discovery: Format[] = defaultDiscovery) {
   const [reading, setReading] = useState<CatalogBook>();
-  const supported = catalog?.scanFormats ? formats : legacyFormats;
   const {
     books,
     setBooks,
@@ -86,21 +69,10 @@ export function useDocuments(discovery: Format[] = defaultDiscovery) {
     return run(async () => {
       const storage = catalog;
       if (!storage) return;
-      const result = await importBook(
-        books.filter(book => book.available),
-        async book => {
-          await storage.addFile(
-            book.uri,
-            book.bookmark,
-            book.title,
-            book.format,
-          );
-        },
-        supported,
-      );
+      const result = await pickDocument(books);
       if (result.status === 'imported')
         replaceBooks(await storage.documents(false));
-      notify(messages[result.status]);
+      notify(importMessages[result.status]);
     });
   }
 
@@ -136,7 +108,7 @@ export function useDocuments(discovery: Format[] = defaultDiscovery) {
     closeReader: () => setReading(undefined),
     books,
     onViewableItemsChanged,
-    supported,
+    supported: supportedFormats(),
     access,
     busy: pending !== undefined,
     updating: pending === 'update' || pending === 'refresh',

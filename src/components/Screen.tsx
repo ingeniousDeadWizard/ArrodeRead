@@ -8,15 +8,21 @@ export const screenPadding = 20;
 type ScreenProps = {
   theme: Theme;
   children: ReactNode;
+  scrollEnabled?: boolean;
 };
 
-export function Screen({ theme, children }: ScreenProps) {
+export function Screen({ theme, children, scrollEnabled = true }: ScreenProps) {
   return (
     <SafeAreaView
       style={[styles.screen, { backgroundColor: theme.background }]}
     >
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
-      <ScrollView contentContainerStyle={styles.content}>{children}</ScrollView>
+      <ScrollView
+        scrollEnabled={scrollEnabled}
+        contentContainerStyle={styles.content}
+      >
+        {children}
+      </ScrollView>
     </SafeAreaView>
   );
 }

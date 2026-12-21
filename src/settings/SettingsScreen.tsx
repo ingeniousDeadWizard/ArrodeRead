@@ -12,14 +12,13 @@ import { ActionButton } from '../components/ActionButton';
 import { ArrodeReadLogo } from '../components/ArrodeReadLogo';
 import { Screen } from '../components/Screen';
 import { ThemePicker } from '../theme/ThemePicker';
-import { defaultTheme } from '../theme/themes';
 import catalog from '../documents/NativeBookCatalog';
 import { defaultDiscovery, formats } from '../documents/formats';
 import type { Preferences, ReadingLayout } from './preferences';
 import launcherIcon from './NativeLauncherIcon';
 
 type SettingsScreenProps = {
-  current?: Preferences;
+  current: Preferences;
   onConfirm: (preferences: Preferences) => Promise<void>;
   onBack: () => void;
 };
@@ -29,18 +28,16 @@ export function SettingsScreen({
   onConfirm,
   onBack,
 }: SettingsScreenProps) {
-  const [preview, setPreview] = useState(current?.theme ?? defaultTheme);
-  const [layout, setLayout] = useState<ReadingLayout>(
-    current?.layout ?? 'focus',
-  );
+  const [preview, setPreview] = useState(current.theme);
+  const [layout, setLayout] = useState<ReadingLayout>(current.layout);
   const [saving, setSaving] = useState(false);
   const [matchAppIcon, setMatchAppIcon] = useState(
-    current?.matchAppIcon ?? true,
+    current.matchAppIcon ?? true,
   );
   const [discovery, setDiscovery] = useState(
-    current?.discovery ?? defaultDiscovery,
+    current.discovery ?? defaultDiscovery,
   );
-  const showDiscovery = current && typeof catalog?.scanFormats === 'function';
+  const showDiscovery = typeof catalog?.scanFormats === 'function';
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -61,7 +58,7 @@ export function SettingsScreen({
       theme: preview,
       layout,
       matchAppIcon,
-      discovery: showDiscovery ? discovery : current?.discovery,
+      discovery: showDiscovery ? discovery : current.discovery,
     });
   }
 
@@ -76,68 +73,64 @@ export function SettingsScreen({
       <View style={styles.picker}>
         <ArrodeReadLogo theme={preview} />
         <ThemePicker theme={preview} onSelect={setPreview} disabled={saving} />
-        {current && (
-          <>
-            {launcherIcon && (
-              <View style={styles.iconSetting}>
-                <Text style={[styles.iconLabel, { color: preview.text }]}>
-                  Match app icon to theme
-                </Text>
-                <Switch
-                  accessibilityLabel="Match app icon to theme"
-                  disabled={saving}
-                  value={matchAppIcon}
-                  onValueChange={setMatchAppIcon}
-                  trackColor={{ true: preview.accent }}
-                  thumbColor={matchAppIcon ? preview.background : undefined}
-                />
-              </View>
-            )}
-            <View style={styles.caption}>
-              <AppIcon name="reading" theme={preview} size={20} />
-              <Text style={[styles.captionText, { color: preview.text }]}>
-                Continue Reading
-              </Text>
-            </View>
-            <View
-              style={styles.choices}
-              accessibilityRole="radiogroup"
-              accessibilityLabel="Continue Reading"
-            >
-              {(['focus', 'recent'] as const).map(option => {
-                const selected = layout === option;
-                const label = option === 'focus' ? 'One book' : 'Three books';
-                return (
-                  <Pressable
-                    key={option}
-                    accessibilityRole="radio"
-                    accessibilityLabel={label}
-                    accessibilityState={{ checked: selected, disabled: saving }}
-                    disabled={saving}
-                    onPress={() => setLayout(option)}
-                    style={[
-                      styles.choice,
-                      {
-                        backgroundColor: selected
-                          ? preview.accent
-                          : preview.surface,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.label,
-                        { color: selected ? preview.background : preview.text },
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
+        {launcherIcon && (
+          <View style={styles.iconSetting}>
+            <Text style={[styles.iconLabel, { color: preview.text }]}>
+              Match app icon to theme
+            </Text>
+            <Switch
+              accessibilityLabel="Match app icon to theme"
+              disabled={saving}
+              value={matchAppIcon}
+              onValueChange={setMatchAppIcon}
+              trackColor={{ true: preview.accent }}
+              thumbColor={matchAppIcon ? preview.background : undefined}
+            />
+          </View>
         )}
+        <View style={styles.caption}>
+          <AppIcon name="reading" theme={preview} size={20} />
+          <Text style={[styles.captionText, { color: preview.text }]}>
+            Continue Reading
+          </Text>
+        </View>
+        <View
+          style={styles.choices}
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Continue Reading"
+        >
+          {(['focus', 'recent'] as const).map(option => {
+            const selected = layout === option;
+            const label = option === 'focus' ? 'One book' : 'Three books';
+            return (
+              <Pressable
+                key={option}
+                accessibilityRole="radio"
+                accessibilityLabel={label}
+                accessibilityState={{ checked: selected, disabled: saving }}
+                disabled={saving}
+                onPress={() => setLayout(option)}
+                style={[
+                  styles.choice,
+                  {
+                    backgroundColor: selected
+                      ? preview.accent
+                      : preview.surface,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.label,
+                    { color: selected ? preview.background : preview.text },
+                  ]}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         {showDiscovery && (
           <>
             <View style={styles.caption}>
@@ -204,13 +197,13 @@ export function SettingsScreen({
       <View style={styles.actions}>
         <ActionButton
           theme={preview}
-          label={saving ? 'Saving…' : current ? 'Save changes' : 'Open Library'}
+          label={saving ? 'Saving…' : 'Save changes'}
           disabled={saving}
           onPress={confirm}
         />
         <ActionButton
           theme={preview}
-          label={current ? 'Cancel' : 'Back'}
+          label="Cancel"
           onPress={onBack}
           disabled={saving}
           secondary

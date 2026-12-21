@@ -1,3 +1,4 @@
+import { Entrance } from './Entrance';
 import { StyleSheet, Text, View } from 'react-native';
 import { ActionButton } from '../components/ActionButton';
 import { ArrodeReadLogo } from '../components/ArrodeReadLogo';
@@ -8,7 +9,9 @@ export function WelcomeScreen({ onStart }: { onStart: () => void }) {
   return (
     <Screen theme={theme}>
       <View style={styles.intro}>
-        <ArrodeReadLogo theme={theme} />
+        <Entrance logo>
+          <ArrodeReadLogo theme={theme} />
+        </Entrance>
         <Text accessibilityRole="header" style={styles.title}>
           Welcome, dear reader.
         </Text>

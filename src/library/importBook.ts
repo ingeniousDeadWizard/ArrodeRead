@@ -17,12 +17,12 @@ export type BookReference = {
 
 type ImportResult =
   | { status: 'imported'; book: BookReference }
+  | { status: 'duplicate'; uri: string }
   | {
       status:
         | 'unavailable'
         | 'cancelled'
         | 'pickFailed'
-        | 'duplicate'
         | 'accessDenied'
         | 'unsupported'
         | 'saveFailed';
@@ -59,7 +59,7 @@ export async function importBook(
 
   // Releasing access to a duplicate would also break the existing entry.
   if (books.some(book => book.uri === file.uri)) {
-    return { status: 'duplicate' };
+    return { status: 'duplicate', uri: file.uri };
   }
   if (file.bookmarkStatus !== 'success') {
     return { status: 'accessDenied' };
