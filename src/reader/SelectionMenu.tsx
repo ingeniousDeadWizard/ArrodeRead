@@ -1,9 +1,16 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuickPress } from '../components/QuickPress';
 import { AppIcon } from '../components/AppIcon';
 import type { Theme } from '../theme/themes';
+import { ColorWheel, HighlightPicker } from './HighlightPicker';
 import { shades } from './marks';
 import type { Selection } from './passages';
 
@@ -16,17 +23,61 @@ type Props = {
 
 export function SelectionMenu({ theme, selection, choose, close }: Props) {
   const [more, setMore] = useState(false);
+  const [custom, setCustom] = useState(false);
+  const [color, setColor] = useState<string>(shades[0][1]);
+  const [held, setHeld] = useState(false);
   const [height, setHeight] = useState(104);
   const { height: screen } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const available = screen - insets.top - insets.bottom - 16;
   const above = selection.anchor - height - 14;
+  const below = (selection.bottom ?? selection.anchor + 38) + 30;
   const top = Math.max(
     insets.top + 6,
     Math.min(
       screen - height - insets.bottom - 8,
-      above >= insets.top + 6 ? above : selection.anchor + 66,
+      above >= insets.top + 6 ? above : below,
     ),
   );
+  if (custom) {
+    return (
+      <View
+        style={[
+          styles.menu,
+          { top, backgroundColor: theme.surface, maxHeight: available },
+        ]}
+        onLayout={e => setHeight(e.nativeEvent.layout.height)}
+      >
+        <ScrollView scrollEnabled={!held}>
+          <HighlightPicker
+            theme={theme}
+            initial={color}
+            text={selection.text}
+            lock={setHeld}
+            change={setColor}
+          />
+        </ScrollView>
+        <View style={styles.row}>
+          <QuickPress
+            accessibilityRole="button"
+            accessibilityLabel="Back to highlight colors"
+            style={styles.action}
+            onPress={() => setCustom(false)}
+          >
+            <Text style={{ color: theme.text }}>Back</Text>
+          </QuickPress>
+          <QuickPress
+            accessibilityRole="button"
+            accessibilityLabel="Use highlight color"
+            style={styles.action}
+            onPress={() => choose('Highlight', color)}
+          >
+            <Text style={{ color: theme.accent }}>Use color</Text>
+          </QuickPress>
+        </View>
+      </View>
+    );
+  }
   const actions = more
     ? ['Add note', 'Underline', 'Share', 'Web search']
     : ['Copy', 'Highlight', 'Translate', 'Dictionary'];
@@ -69,17 +120,25 @@ export function SelectionMenu({ theme, selection, choose, close }: Props) {
       <View
         style={[styles.row, styles.colors, { borderColor: theme.background }]}
       >
-        {shades.map(([name, color]) => (
+        {shades.map(([name, tint]) => (
           <QuickPress
             key={name}
             style={styles.icon}
             accessibilityRole="button"
             accessibilityLabel={'Highlight in ' + name}
-            onPress={() => choose('Highlight', color)}
+            onPress={() => choose('Highlight', tint)}
           >
-            <View style={[styles.swatch, { backgroundColor: color }]} />
+            <View style={[styles.swatch, { backgroundColor: tint }]} />
           </QuickPress>
         ))}
+        <QuickPress
+          style={styles.icon}
+          accessibilityRole="button"
+          accessibilityLabel="Custom highlight color"
+          onPress={() => setCustom(true)}
+        >
+          <ColorWheel />
+        </QuickPress>
         <QuickPress
           style={styles.icon}
           accessibilityRole="button"

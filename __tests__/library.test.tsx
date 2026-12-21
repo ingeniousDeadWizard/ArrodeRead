@@ -4,10 +4,12 @@ import {
   Image,
   Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   TextInput,
   Text,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import device, { type SelectionAction } from '../src/reader/NativeReaderDevice';
 import App from '../App';
 import { AppIcon } from '../src/components/AppIcon';
@@ -43,6 +45,10 @@ jest.mock('../src/reader/ArrodeInkNativeComponent', () => ({
   __esModule: true,
   default: 'MockInk',
 }));
+jest.mock('../src/reader/ArrodePdfImageNativeComponent', () => ({
+  __esModule: true,
+  default: 'MockPdfImage',
+}));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   createAsyncStorage: (name: string) => ({
     getMany: async () =>
@@ -63,6 +69,7 @@ jest.mock('../src/documents/NativeBookCatalog', () => ({
   readSection: jest.fn(),
   readText: jest.fn(),
   selectPdf: jest.fn(),
+  readPdfDetail: jest.fn(),
   saveReading: jest.fn(),
 }));
 jest.mock('../src/library/importBook', () => ({ importBook: jest.fn() }));
@@ -110,6 +117,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   for (const key of Object.keys(mockReader)) delete mockReader[key];
   native.saveReading.mockResolvedValue(undefined);
+  native.readPdfDetail.mockResolvedValue('file:///detail.jpg');
   native.readText.mockImplementation(async (_, i) => 'chapter ' + i);
   native.documents.mockResolvedValue([north, south]);
   native.access.mockResolvedValue('manual');
@@ -348,7 +356,9 @@ test('PDF pages scroll vertically with zoom and retry a failed save', async () =
   await layout('reading-block-0', 900);
   await layout('reading-block-1', 900);
   await scrollReader(1200);
-  expect(native.readSection).toHaveBeenLastCalledWith('2', 2);
+  expect(native.readSection).toHaveBeenCalledWith('2', 2);
+  // Page 3 can start rendering before the layout event for page 2.
+  expect(native.readSection).toHaveBeenCalledWith('2', 3);
   await layout('reading-block-2', 900);
   await reveal(true);
   await pinch(150);
@@ -464,6 +474,76 @@ test('full-screen reading reserves no footer and only shows progress and details
   expect(railVisible()).toBe(false);
   expect(button('Chapters and pages')).toBeDefined();
 });
+
+test.each([
+  ['North', false],
+  ['South', true],
+] as const)(
+  'landscape taps keep %s immersive and preserve zoom and reading position',
+  async (title, pdf) => {
+    mockViewport = true;
+    try {
+      if (pdf) {
+        native.readSection.mockResolvedValue({
+          count: 3,
+          imageUri: 'file:///page.jpg',
+          aspectRatio: 0.7,
+        });
+      }
+      await press('Open ' + title);
+      const surface = app.root.findByProps({ testID: 'reader-surface' });
+      const reader = app.root
+        .findAllByType(SafeAreaView)
+        .find(view => view.findAllByProps({ testID: 'reader-surface' }).length);
+      expect(reader?.props.edges).toEqual(pdf ? [] : ['left', 'right']);
+      await act(async () =>
+        surface.props.onLayout({
+          nativeEvent: { layout: { width: 800, height: 360 } },
+        }),
+      );
+      await layout('reading-block-0', 1200);
+      await layout('reading-block-1', 1200);
+      await act(async () =>
+        app.root
+          .find(node => typeof node.props.onViewportChange === 'function')
+          .props.onViewportChange({
+            nativeEvent: { scale: 2, offset: 300, active: false },
+          }),
+      );
+      const flow = () =>
+        app.root.find(node => node.props.bookmark && node.props.zoom).props;
+      const { pagination, bookmark, zoom } = flow();
+      const position = bookmark.current.position;
+      expect(position).toBe('0:0.250000:flow');
+      expect(zoom.scale).toBe(2);
+      const display = jest.mocked(device!.display);
+      expect(display).toHaveBeenLastCalledWith(true, true, true, -1, 'auto');
+      display.mockClear();
+      for (const visible of [true, false, true]) {
+        await reveal(pdf);
+        expect(
+          app.root.findAllByProps({ testID: 'reader-seek' }).length > 0,
+        ).toBe(visible);
+        expect(app.root.findByType(StatusBar).props.hidden).toBe(true);
+        if (visible) {
+          const edges = app.root
+            .findAllByType(SafeAreaView)
+            .map(view => view.props.edges);
+          expect(edges).toContainEqual(['top', 'left', 'right']);
+          expect(edges).toContainEqual(['bottom', 'left', 'right']);
+        }
+        expect(display).not.toHaveBeenCalled();
+        expect(flow().pagination).toBe(pagination);
+        expect(flow().zoom).toBe(zoom);
+        expect(flow().bookmark.current.position).toBe(position);
+      }
+      await press('Close reader');
+      expect(display).toHaveBeenLastCalledWith(false, false, false, -1, 'auto');
+    } finally {
+      mockViewport = false;
+    }
+  },
+);
 
 test('the sun button opens reading brightness and restores system brightness', async () => {
   mockReader.preferences = JSON.stringify({ brightness: 0.5 });
@@ -906,17 +986,74 @@ test('dragging the slider previews before a single jump and supports returning',
   await press('Open North');
   await reveal();
   const rail = app.root.findByProps({ testID: 'reader-seek' });
-  const event = { nativeEvent: { locationX: 90, layout: { width: 100 } } };
   await act(async () => {
-    rail.props.onLayout(event);
-    rail.props.onResponderMove(event);
+    rail.props.onLayout({ nativeEvent: { layout: { width: 100 } } });
+    rail.props.onResponderGrant(finger(10, 30));
+    rail.props.onResponderMove(finger(0, 110));
   });
   expect(native.readSection).toHaveBeenCalledTimes(1);
-  await act(async () => rail.props.onResponderRelease(event));
+  await act(async () => rail.props.onResponderRelease());
   expect(native.readSection).toHaveBeenLastCalledWith('1', 2);
   await reveal();
   await press('Back to passage');
   expect(native.readSection).toHaveBeenLastCalledWith('1', 0);
+});
+
+function finger(locationX: number, pageX: number) {
+  return { nativeEvent: { locationX, pageX, touches: [{ pageX }] } };
+}
+
+test('a PDF drag follows screen movement even if local touch coordinates jump', async () => {
+  native.readSection.mockImplementation(async (_, index) => ({
+    count: 708,
+    imageUri: 'file:///page' + index + '.jpg',
+    aspectRatio: 0.7,
+  }));
+  await press('Open South');
+  await reveal(true);
+  const rail = () => app.root.findByProps({ testID: 'reader-seek' }).props;
+  const percent = () => rail().accessibilityValue.now;
+  act(() => {
+    rail().onLayout({ nativeEvent: { layout: { width: 300 } } });
+    rail().onResponderGrant(finger(90, 110));
+  });
+  expect(percent()).toBe(30);
+  // The bar moves under the finger. Android can report a coordinate
+  // relative to a different child even as the finger moves steadily.
+  act(() => rail().onResponderMove(finger(4, 140)));
+  expect(percent()).toBe(40);
+  act(() => rail().onResponderMove(finger(260, 170)));
+  expect(percent()).toBe(50);
+  act(() => rail().onResponderMove(finger(0, 170)));
+  expect(percent()).toBe(50);
+  act(() => rail().onResponderMove(finger(290, 155)));
+  expect(rail().accessibilityValue.text).toBe('Page 319 of 708 · 45%');
+  expect(native.readSection).toHaveBeenCalledTimes(1);
+  await act(async () => rail().onResponderRelease(finger(0, 0)));
+  expect(native.readSection).toHaveBeenCalledTimes(2);
+  expect(native.readSection).toHaveBeenLastCalledWith('2', 318);
+});
+
+test('an interrupted or multi-touch drag cancels its preview without seeking', async () => {
+  await press('Open North');
+  await reveal();
+  const rail = () => app.root.findByProps({ testID: 'reader-seek' }).props;
+  act(() => {
+    rail().onLayout({ nativeEvent: { layout: { width: 300 } } });
+    rail().onResponderGrant(finger(150, 170));
+    rail().onResponderMove(finger(0, 420));
+  });
+  expect(rail().accessibilityValue.now).toBe(100);
+  act(() => rail().onResponderMove(finger(100, -10)));
+  expect(rail().accessibilityValue.now).toBe(0);
+  act(() => {
+    rail().onResponderTerminate();
+    rail().onResponderGrant(finger(140, 160));
+    rail().onResponderMove({ nativeEvent: { touches: [{}, {}] } });
+    rail().onResponderRelease();
+  });
+  expect(rail().accessibilityValue.now).toBe(0);
+  expect(native.readSection).toHaveBeenCalledTimes(1);
 });
 
 test('quick taps release the cover tint even while Pressable is still pressed', async () => {
@@ -1113,6 +1250,7 @@ test('long press on a rendered PDF saves a selectable quote with zoom-independen
     );
     expect(native.selectPdf).toHaveBeenCalledWith('2', 0, 0.25, 0.4, 0.25, 0.4);
     expect(app.root.findByProps({ testID: 'selection-end' })).toBeDefined();
+    await act(async () => page.props.onTouchEnd());
     await press('Highlight in Blue');
     expect(JSON.parse(mockReader['marks-2'])[0]).toMatchObject({
       kind: 'quote',
@@ -1136,6 +1274,326 @@ test('long press on a rendered PDF saves a selectable quote with zoom-independen
     if (oldVersion) Object.defineProperty(Platform, 'Version', oldVersion);
     else Reflect.deleteProperty(Platform, 'Version');
   }
+});
+
+test('PDF dividers overlay only page boundaries and stay thin at 2x', async () => {
+  native.readSection.mockImplementation(async (_, i) => ({
+    count: 2,
+    imageUri: 'file:///page' + i + '.jpg',
+    aspectRatio: 0.7,
+  }));
+  await press('Open South');
+  await layout('reading-flow', 600);
+  await layout('reading-block-0', 900);
+  await layout('reading-block-1', 900);
+  const divider = () => app.root.findByProps({ testID: 'pdf-divider-0' }).props;
+  expect(divider().pointerEvents).toBe('none');
+  expect(StyleSheet.flatten(divider().style)).toMatchObject({
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#000000',
+    height: 1.5,
+  });
+  expect(app.root.findAllByProps({ testID: 'pdf-divider-1' })).toHaveLength(0);
+  await pinch(200);
+  expect(StyleSheet.flatten(divider().style).height).toBe(0.75);
+});
+
+test('releasing a fast swipe starts a PDF render before crossing the next page', async () => {
+  native.readSection.mockImplementation(async (_, index) => ({
+    count: 20,
+    imageUri: 'arrode-pdf:' + index,
+    aspectRatio: 0.25,
+  }));
+  await press('Open South');
+  await layout('reading-flow', 600);
+  for (const index of [0, 1, 2, 3])
+    await layout('reading-block-' + index, 1600);
+  expect(native.readSection).not.toHaveBeenCalledWith('2', 4);
+  const flow = app.root.findByProps({ testID: 'reading-flow' });
+  await act(async () =>
+    flow.props.onScrollEndDrag({
+      nativeEvent: { contentOffset: { y: 200 }, velocity: { y: -4 } },
+    }),
+  );
+  expect(native.readSection).toHaveBeenCalledWith('2', 4);
+  expect(native.readSection).not.toHaveBeenCalledWith('2', 5);
+});
+
+test('PDF images can leave and rejoin the window without moving the saved page', async () => {
+  native.readSection.mockImplementation(async (_, index) => ({
+    count: 30,
+    imageUri: 'file:///page' + index + '.jpg',
+    aspectRatio: 0.125,
+  }));
+  await press('Open South');
+  await layout('reading-flow', 600);
+  const image = app.root
+    .findByProps({ testID: 'pdf-page-0' })
+    .findByType(Image);
+  const height = StyleSheet.flatten(image.props.style).height;
+  const top = () =>
+    app.root.findByProps({ testID: 'reading-flow' }).props.contentContainerStyle
+      ?.paddingTop ?? 0;
+  for (let index = 0; index <= 10; index++) {
+    if (index > 3) await scrollReader((index - 2.5) * height);
+    await layout('reading-block-' + index, height);
+  }
+  expect(top()).toBe(height);
+  expect(app.root.findAllByProps({ testID: 'pdf-page-0' })).toHaveLength(0);
+  await scrollReader(2.5 * height);
+  expect(top()).toBe(0);
+  expect(app.root.findByProps({ testID: 'pdf-page-0' })).toBeDefined();
+  await scrollReader(7.5 * height);
+  await layout('reading-block-10', height);
+  await layout('reading-block-1', height + 0.25);
+  expect(top()).toBe(height);
+  await scrollReader(7.5 * height);
+  await reveal(true);
+  await press('Close reader');
+  expect(native.saveReading).toHaveBeenLastCalledWith(
+    '2',
+    '7:0.500000:flow',
+    expect.any(Number),
+    expect.any(Number),
+  );
+});
+
+test('shared PDF pages stay native and retry an evicted page', async () => {
+  native.readSection.mockResolvedValue({
+    count: 1,
+    imageUri: 'arrode-pdf:2',
+    aspectRatio: 0.6,
+  });
+  await press('Open South');
+  const page = app.root.findByProps({ testID: 'pdf-page-0' });
+  expect(page.findAllByType(Image)).toHaveLength(0);
+  const bitmap = page.findByProps({ pageToken: 'arrode-pdf:2' });
+  const height = StyleSheet.flatten(page.parent!.props.style).height;
+  await act(async () =>
+    bitmap.props.onPageMissing({ nativeEvent: { token: 'arrode-pdf:2' } }),
+  );
+  expect(height).toBeGreaterThan(0);
+  expect(StyleSheet.flatten(button('Retry loading').props.style).height).toBe(
+    height,
+  );
+  native.readSection.mockResolvedValue({
+    count: 1,
+    imageUri: 'arrode-pdf:3',
+    aspectRatio: 0.6,
+  });
+  await press('Retry loading');
+  expect(app.root.findByProps({ pageToken: 'arrode-pdf:3' })).toBeDefined();
+});
+
+test('rich sections preserve the cover ratio, introduction and old highlight offsets', async () => {
+  native.documents.mockResolvedValue([{ ...north, format: 'FB2.ZIP' }]);
+  mockReader['marks-1'] = JSON.stringify([
+    {
+      kind: 'quote',
+      id: 'saved',
+      position: '0:0:flow:5',
+      note: '',
+      color: '#99DEC2',
+      quote: 'Body',
+      start: 5,
+    },
+  ]);
+  native.readSection.mockResolvedValue({
+    count: 1,
+    text: '* * *Body',
+    annotation: 'Introduction\nSecond paragraph',
+    spans: [
+      {
+        kind: 'image',
+        start: 0,
+        end: 0,
+        value: 'file:///cover.jpg',
+        aspectRatio: 0.625,
+      },
+      { kind: 'subtitle', start: 0, end: 5 },
+      { kind: 'bold', start: 5, end: 9 },
+    ],
+  });
+  await press('Open menu', 'All Documents', 'Open North');
+  const section = app.root.findByProps({ testID: 'reading-block-0' });
+  const paragraphs = section
+    .findAllByType(Text)
+    .filter(row => row.props.selectable);
+  expect(paragraphs).toHaveLength(4);
+  expect(StyleSheet.flatten(paragraphs[0].props.style)).toMatchObject({
+    fontStyle: 'italic',
+    textAlign: 'justify',
+  });
+  expect(StyleSheet.flatten(paragraphs[2].props.style)).toMatchObject({
+    textAlign: 'center',
+  });
+  const cover = section.findByType(Image);
+  expect(cover.props.source.uri).toBe('file:///cover.jpg');
+  const { width, height } = StyleSheet.flatten(cover.props.style);
+  expect(width / height).toBeCloseTo(0.625);
+  const highlight = section
+    .findAllByType(Text)
+    .find(row => row.props.accessibilityLabel === 'Edit marked text')!;
+  expect(highlight.props.children).toBe('Body');
+  expect(highlight.props.style).toMatchObject({
+    fontWeight: 'bold',
+    backgroundColor: '#99DEC2',
+  });
+});
+
+test('ordinary PDF pages keep the base image and only upgrade a visible zoomed page', async () => {
+  native.readSection.mockImplementation(async (_, i) => ({
+    count: 3,
+    imageUri: 'file:///page' + i + '.jpg',
+    aspectRatio: 0.7,
+  }));
+  await press('Open South');
+  await layout('reading-flow', 600);
+  await layout('reading-block-0', 900);
+  await layout('reading-block-1', 900);
+  await layout('reading-block-2', 900);
+  expect(native.readPdfDetail).not.toHaveBeenCalled();
+  await pinch(200);
+  expect(native.readPdfDetail.mock.calls).toEqual([['2', 0]]);
+  const page = app.root.findByProps({ testID: 'pdf-page-0' });
+  expect(page.findAllByType(Image).map(i => i.props.source.uri)).toEqual([
+    'file:///page0.jpg',
+    'file:///detail.jpg',
+  ]);
+});
+
+test('PDF hold and drag follows the finger and updates handles before release', async () => {
+  const oldVersion = Object.getOwnPropertyDescriptor(Platform, 'Version');
+  Object.defineProperty(Platform, 'Version', { configurable: true, value: 35 });
+  try {
+    native.readSection.mockResolvedValue({
+      count: 1,
+      aspectRatio: 0.7,
+      imageUri: 'file:///page.jpg',
+    });
+    const result = (text: string, end: number) =>
+      JSON.stringify({
+        text,
+        start: 2,
+        boxes: [[0.1, 0.2, end, 0.24]],
+      });
+    native.selectPdf.mockResolvedValueOnce(result('Hello', 0.2));
+    await press('Open South');
+    const page = app.root.findByProps({ testID: 'pdf-page-0' });
+    const { width, height } = StyleSheet.flatten(
+      page.findByType(Image).props.style,
+    );
+    const pointer = (x: number) => ({
+      nativeEvent: {
+        touches: [{}],
+        pageX: x * width,
+        pageY: height * 0.22,
+        locationX: x * width,
+        locationY: height * 0.22,
+      },
+    });
+    const flow = () => app.root.findByProps({ testID: 'reading-flow' }).props;
+    await act(async () => page.props.onLongPress(pointer(0.15)));
+    expect(flow().scrollEnabled).toBe(false);
+    let resolve!: (result: string) => void;
+    native.selectPdf
+      .mockImplementationOnce(
+        () =>
+          new Promise(done => {
+            resolve = done;
+          }),
+      )
+      .mockResolvedValueOnce(result('Hello world', 0.5));
+    await act(async () => {
+      page.props.onTouchMove(pointer(0.25));
+      page.props.onTouchMove(pointer(0.35));
+      page.props.onTouchMove(pointer(0.5));
+    });
+    expect(native.selectPdf).toHaveBeenCalledTimes(2);
+    await act(async () => resolve(result('Hello w', 0.25)));
+    expect(native.selectPdf).toHaveBeenCalledTimes(3);
+    expect(native.selectPdf.mock.calls[2][2]).toBeCloseTo(0.101);
+    expect(native.selectPdf.mock.calls[2][4]).toBeCloseTo(0.5);
+    const end = () => app.root.findByProps({ testID: 'selection-end' }).props;
+    expect(StyleSheet.flatten(end().style).left).toBeCloseTo(0.5 * width - 12);
+    await act(async () => page.props.onTouchEnd());
+    expect(flow().scrollEnabled).toBe(true);
+    native.selectPdf.mockResolvedValueOnce(result('Hello world!', 0.6));
+    await act(async () => end().onResponderGrant(pointer(0.5)));
+    await act(async () => end().onResponderMove(pointer(0.6)));
+    expect(StyleSheet.flatten(end().style).left).toBeCloseTo(0.6 * width - 12);
+    await act(async () => end().onResponderRelease());
+    await press('Highlight in Lavender');
+    expect(JSON.parse(mockReader['marks-2'])[0]).toMatchObject({
+      color: '#C9B6FF',
+      quote: 'Hello world!',
+      boxes: [[0.1, 0.2, 0.6, 0.24]],
+    });
+    await press('Edit marked text', 'Custom highlight color');
+    const hue = app.root.findByProps({ accessibilityLabel: 'Hue' });
+    await act(async () =>
+      hue.props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      }),
+    );
+    await press('Save highlight');
+    expect(JSON.parse(mockReader['marks-2'])[0].color).not.toBe('#C9B6FF');
+
+    // An earlier selection must not pop back up after the next fling.
+    native.selectPdf.mockImplementationOnce(
+      () =>
+        new Promise(done => {
+          resolve = done;
+        }),
+    );
+    await act(async () => page.props.onLongPress(pointer(0.8)));
+    await act(async () => page.props.onTouchEnd());
+    await act(async () => flow().onScrollBeginDrag());
+    await act(async () => resolve(result('Late', 0.9)));
+    expect(() => button('Highlight in Lavender')).toThrow();
+  } finally {
+    if (oldVersion) Object.defineProperty(Platform, 'Version', oldVersion);
+    else Reflect.deleteProperty(Platform, 'Version');
+  }
+});
+
+test('custom highlights keep dark colors legible and save the chosen color with the quote', async () => {
+  await press('Open North');
+  await act(async () =>
+    mockSelect({
+      action: 'Select',
+      bookId: '1',
+      index: 0,
+      start: 0,
+      text: 'chapter',
+      anchor: 180,
+    }),
+  );
+  await press('Custom highlight color');
+  const square = app.root.findByProps({
+    accessibilityLabel: 'Saturation and brightness',
+  });
+  await act(async () =>
+    square.props.onLayout({
+      nativeEvent: { layout: { width: 100, height: 100 } },
+    }),
+  );
+  const event = { nativeEvent: { locationX: 0, locationY: 100 } };
+  await act(async () => square.props.onResponderGrant(event));
+  await act(async () => square.props.onResponderRelease(event));
+  await press('Use highlight color');
+  expect(JSON.parse(mockReader['marks-1'])[0]).toMatchObject({
+    color: '#000000',
+    quote: 'chapter',
+  });
+  const run = app.root.findByProps({ accessibilityLabel: 'Edit marked text' });
+  expect(StyleSheet.flatten(run.props.style)).toMatchObject({
+    backgroundColor: '#000000',
+    color: '#FFFFFF',
+  });
 });
 
 test('reflowable books can be drawn on without mixing drawings with text marks', async () => {

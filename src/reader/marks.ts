@@ -18,6 +18,7 @@ export const shades = [
   ['Mint', '#99DEC2'],
   ['Rose', '#F9B6C7'],
   ['Blue', '#A9D5FF'],
+  ['Lavender', '#C9B6FF'],
 ];
 export const readerStorage = createAsyncStorage('reader');
 export const markKey = (id: string) => 'marks-' + id;

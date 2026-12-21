@@ -196,13 +196,19 @@ class BookCatalogModule(private val context: ReactApplicationContext) : NativeBo
     return row to uri
   }
 
+  override fun readPdfDetail(id: String, index: Double, promise: Promise) = runTask(promise, reader) {
+    val (row, uri) = source(id)
+    require(row.format == "PDF" && index >= 0)
+    bookReader.detail(uri, row.version, index.toInt())
+  }
+
   override fun selectPdf(id: String, index: Double, x1: Double, y1: Double, x2: Double,
       y2: Double, promise: Promise) = runTask(promise, reader) {
     val (row, uri) = source(id)
     require(row.format == "PDF" && index >= 0)
     val points = doubleArrayOf(x1, y1, x2, y2)
     require(points.all { it in 0.0..1.0 })
-    checkNotNull(pdfPreviews.render(uri, null, true, index.toInt(), points)).text.orEmpty()
+    checkNotNull(pdfPreviews.render(uri, null, true, index.toInt(), points, row.version)).text.orEmpty()
   }
 
   private fun section(id: String, index: Double, textOnly: Boolean): com.facebook.react.bridge.WritableMap {

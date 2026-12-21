@@ -1,19 +1,12 @@
-import { memo, useEffect, useRef, useState } from 'react';
-import {
-  Image,
-  Platform,
-  Pressable,
-  StyleSheet,
-  View,
-  type GestureResponderEvent,
-} from 'react-native';
+import { memo, useEffect, useState, type RefObject } from 'react';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import catalog from '../documents/NativeBookCatalog';
 import { InkLayer, type useInk } from './BookInk';
 import type { Mark } from './marks';
 import { location } from './location';
 import type { Box, Selection } from './passages';
+import { usePdfSelection } from './usePdfSelection';
 
-type Point = [number, number];
 export type PageActions = {
   selection?: Selection;
   select: (value: Selection) => void;
@@ -22,27 +15,68 @@ export type PageActions = {
   dragging: (active: boolean) => void;
 };
 type Props = PageActions & {
+  session: RefObject<number>;
   id: string;
   index: number;
   uri: string;
   width: number;
   height: number;
+  divider: boolean;
   scale: number;
+  moving: boolean;
+  detail: boolean;
   marks: Mark[];
   ink: ReturnType<typeof useInk>;
   retry: (uri: string) => void;
 };
-function clamp(value: number) {
-  return Math.min(1, Math.max(0, value));
+
+// Shared pages carry an opaque handle. Keep image files working on older
+// Android versions and while Metro is connected to a previous build.
+function PageImage({
+  uri,
+  missing,
+  size,
+}: {
+  uri: string;
+  missing?: (uri: string) => void;
+  size?: { width: number; height: number };
+}) {
+  if (uri.startsWith('arrode-pdf:')) {
+    const NativeImage: typeof import('./ArrodePdfImageNativeComponent').default =
+      require('./ArrodePdfImageNativeComponent').default;
+    return (
+      <NativeImage
+        pointerEvents="none"
+        style={StyleSheet.absoluteFill}
+        pageToken={uri}
+        onPageMissing={event => missing?.(event.nativeEvent.token)}
+      />
+    );
+  }
+  return (
+    <Image
+      pointerEvents="none"
+      source={{ uri }}
+      resizeMethod={size ? 'auto' : 'scale'}
+      resizeMode="contain"
+      fadeDuration={0}
+      style={size ?? StyleSheet.absoluteFill}
+      onError={() => missing?.(uri)}
+    />
+  );
 }
 
 export const PdfPage = memo(function RenderedPage({
+  session,
   id,
   index,
   uri,
   width,
   height,
+  divider,
   scale,
+  moving,
+  detail,
   marks,
   ink,
   retry,
@@ -52,53 +86,38 @@ export const PdfPage = memo(function RenderedPage({
   notify,
   dragging,
 }: Props) {
-  const job = useRef(0);
   const active = selection?.index === index ? selection.boxes : undefined;
-  const [handle, setHandle] = useState<{ end: boolean; point: Point }>();
-  const origin = useRef<Point>([0, 0]);
-  useEffect(
-    () => () => {
-      job.current++;
-    },
-    [uri],
-  );
-  async function selectRange(from: Point, to: Point, pageTop: number) {
-    const key = ++job.current;
-    if (Number(Platform.Version) < 35) {
-      notify('PDF text selection needs Android API 35 or newer.');
+  const gesture = usePdfSelection({
+    session,
+    id,
+    index,
+    width,
+    height,
+    scale,
+    select,
+    dragging,
+    notify,
+    active,
+  });
+  const [sharp, setSharp] = useState<string>();
+  useEffect(() => {
+    if (!detail) {
+      setSharp(undefined);
       return;
     }
-    if (!catalog?.selectPdf) {
-      notify('Update ArrodeRead to select PDF text.');
-      return;
-    }
-    try {
-      const raw = await catalog.selectPdf(id, index, ...from, ...to);
-      if (key !== job.current) return;
-      if (!raw) {
-        notify('No selectable text here. Try a printed word or use Draw.');
-        return;
-      }
-      const result: Pick<Selection, 'boxes' | 'start' | 'text'> =
-        JSON.parse(raw);
-      if (!result.boxes?.length) return;
-      select({
-        ...result,
-        index,
-        anchor: pageTop + result.boxes[0][1] * height * scale,
-      });
-    } catch {
-      if (key === job.current) notify('Couldn’t select that passage.');
-    }
-  }
-  function hold({ nativeEvent: e }: GestureResponderEvent) {
-    if (e.touches.length > 1) return;
-    const point: Point = [
-      clamp(e.locationX / width),
-      clamp(e.locationY / height),
-    ];
-    selectRange(point, point, e.pageY - e.locationY * scale);
-  }
+    if (moving || sharp || !catalog?.readPdfDetail) return;
+    let live = true;
+    catalog.readPdfDetail(id, index).then(
+      image => {
+        if (live) setSharp(image);
+      },
+      () => {}, // The base image remains readable if this optional render fails.
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, index, detail, moving, sharp]);
+
   function rect([x, y, right, bottom]: Box, underline = false) {
     return {
       left: x * width,
@@ -108,46 +127,22 @@ export const PdfPage = memo(function RenderedPage({
     };
   }
   function grip(end: boolean, boxes: Box[]) {
-    const first = boxes[0],
-      last = boxes[boxes.length - 1];
-    const a: Point = [first[0] + 0.001, (first[1] + first[3]) / 2];
-    const b: Point = [last[2] - 0.001, (last[1] + last[3]) / 2];
-    const [x, y] = end ? b : a;
-    const point = handle?.end === end ? handle.point : [x, y];
-    const target = ({ nativeEvent: e }: GestureResponderEvent): Point => [
-      clamp(x + (e.pageX - origin.current[0]) / (width * scale)),
-      clamp(y + (e.pageY - origin.current[1]) / (height * scale)),
-    ];
-    function release() {
-      setHandle(undefined);
-      dragging(false);
-    }
+    const target = gesture.grip(end, boxes);
     return (
       <View
         testID={end ? 'selection-end' : 'selection-start'}
-        style={[
-          styles.handle,
-          {
-            left: point[0] * width - (end ? 12 : 28),
-            top: point[1] * height - 6,
-          },
-        ]}
+        style={[styles.handle, { left: target.left, top: target.top }]}
         onStartShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
-        onResponderGrant={({ nativeEvent: e }) => {
-          origin.current = [e.pageX, e.pageY];
-          dragging(true);
-        }}
-        onResponderMove={e => setHandle({ end, point: target(e) })}
-        onResponderTerminate={release}
-        onResponderRelease={e => {
-          const next = target(e);
-          const top = origin.current[1] - (y * height + 14) * scale;
-          release();
-          selectRange(end ? a : next, end ? next : b, top);
-        }}
+        onResponderGrant={target.start}
+        onResponderMove={gesture.move}
+        onResponderTerminate={gesture.cancel}
+        onResponderRelease={gesture.release}
       >
-        <View pointerEvents="none" style={styles.pin} />
+        <View
+          pointerEvents="none"
+          style={[styles.pin, end ? styles.end : styles.start]}
+        />
       </View>
     );
   }
@@ -159,18 +154,22 @@ export const PdfPage = memo(function RenderedPage({
         accessibilityRole="image"
         delayLongPress={350}
         disabled={ink.drawing}
-        onLongPress={hold}
+        onLongPress={gesture.hold}
+        onTouchMove={gesture.move}
+        onTouchEnd={gesture.release}
+        onTouchCancel={gesture.cancel}
         style={StyleSheet.absoluteFill}
       >
-        <Image
-          pointerEvents="none"
-          source={{ uri }}
-          resizeMode="contain"
-          fadeDuration={0}
-          style={{ width, height }}
-          onError={() => retry(uri)}
-        />
+        <PageImage uri={uri} size={{ width, height }} missing={retry} />
+        {detail && sharp && <PageImage uri={sharp} />}
       </Pressable>
+      {divider && (
+        <View
+          testID={'pdf-divider-' + index}
+          pointerEvents="none"
+          style={[styles.divider, { height: 1.5 / scale }]}
+        />
+      )}
       {marks
         .filter(m => m.boxes && location(m.position).index === index)
         .map(m =>
@@ -186,7 +185,7 @@ export const PdfPage = memo(function RenderedPage({
                 styles.box,
                 rect(box, !m.color),
                 m.color
-                  ? { backgroundColor: m.color + '88' }
+                  ? { backgroundColor: m.color + '66' }
                   : styles.underline,
               ]}
             />
@@ -207,16 +206,25 @@ export const PdfPage = memo(function RenderedPage({
 });
 const styles = StyleSheet.create({
   page: { backgroundColor: '#FFFFFF' },
+  divider: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#000000',
+  },
   box: { position: 'absolute' },
   underline: { backgroundColor: '#3973BD' },
   selected: { backgroundColor: '#408BE95C' },
   handle: {
     position: 'absolute',
-    width: 40,
-    height: 40,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  start: { borderTopRightRadius: 0 },
+  end: { borderTopLeftRadius: 0 },
   pin: {
     width: 17,
     height: 17,

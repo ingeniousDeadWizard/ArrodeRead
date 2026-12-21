@@ -18,11 +18,36 @@ import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import kotlin.math.roundToInt
 
-// The isolated renderer gets a read-only PDF and a write-only cache file.
+// The isolated renderer gets a read-only PDF. Android 12+ can send pages
+// back as read-only shared bitmaps. Covers and older devices use cache files.
 // Cap the text returned with the page metadata to keep Binder messages small.
 class BookPdfService : Service() {
   private val worker = HandlerThread("PdfPreview")
   private lateinit var requests: Messenger
+  private var document: String? = null
+  private var active: PdfRenderer? = null
+
+  // All access, including disposal, stays on the same worker. Each request
+  // still requires an authorized descriptor. Covers never evict the open book.
+  private fun withRenderer(file: ParcelFileDescriptor, token: String?, read: (PdfRenderer) -> Unit) {
+    if (token == null) {
+      PdfRenderer(file).use(read)
+      return
+    }
+    if (token != document || active == null) {
+      active?.close()
+      active = null
+      val copy = ParcelFileDescriptor.dup(file.fileDescriptor)
+      try {
+        active = PdfRenderer(copy)
+        document = token
+      } catch (error: Exception) {
+        copy.close()
+        throw error
+      }
+    }
+    read(checkNotNull(active))
+  }
 
   override fun onCreate() {
     super.onCreate()
@@ -35,14 +60,16 @@ class BookPdfService : Service() {
           @Suppress("DEPRECATION")
           val output = request.data.getParcelable<ParcelFileDescriptor>("output")
           output?.let { descriptor -> ParcelFileDescriptor.AutoCloseOutputStream(descriptor) }.use { stream ->
-            PdfRenderer(file).use { pdf ->
-              if (stream != null) {
+            withRenderer(file, request.data.getString("document")) { pdf ->
+              if (stream != null || request.data.getBoolean("memory")) {
+                val screenWidth = request.data.getInt("screenWidth")
                 val edge = when {
-                  request.data.getBoolean("reading") -> 3000
+                  request.data.getBoolean("detail") -> 3000
+                  screenWidth > 0 -> 2048
                   request.data.getBoolean("library") -> BookThumbnails.LIBRARY_EDGE
                   else -> 384
                 }
-                reply.data.putDouble("ratio", render(pdf, request.arg1, edge, stream))
+                reply.data.putDouble("ratio", render(pdf, request.arg1, edge, screenWidth, stream, reply))
               }
               if (android.os.Build.VERSION.SDK_INT >= 35 && request.data.getBoolean("extract")) {
                 runCatching {
@@ -74,6 +101,9 @@ class BookPdfService : Service() {
         request.replyTo?.send(reply)
       } catch (_: RemoteException) {
         // The app closed while this page was rendering.
+      } finally {
+        @Suppress("DEPRECATION")
+        reply.data.getParcelable<Bitmap>("page")?.recycle()
       }
       true
     })
@@ -82,6 +112,10 @@ class BookPdfService : Service() {
   override fun onBind(intent: Intent): IBinder = requests.binder
 
   override fun onDestroy() {
+    Handler(worker.looper).post {
+      active?.close()
+      active = null
+    }
     worker.quitSafely()
     super.onDestroy()
   }
@@ -112,18 +146,27 @@ class BookPdfService : Service() {
         .put("start", range.start.index.coerceAtLeast(0)).toString()
   }
 
-  private fun render(pdf: PdfRenderer, index: Int, edge: Int, output: java.io.OutputStream): Double =
+  private fun render(pdf: PdfRenderer, index: Int, edge: Int, screenWidth: Int,
+      output: java.io.OutputStream?, reply: Message): Double =
       pdf.openPage(index).use { page ->
         require(page.width > 0 && page.height > 0)
-        val scale = edge.toDouble() / maxOf(page.width, page.height)
+        // Normal page turns only need display resolution. Keep the original
+        // high-resolution render for zoom without changing the layout ratio.
+        val limit = edge.toDouble() / maxOf(page.width, page.height)
+        val scale = if (screenWidth > 0 && edge == 2048)
+          minOf(limit, screenWidth.coerceAtLeast(1080).toDouble() / page.width) else limit
         val width = (page.width * scale).roundToInt().coerceAtLeast(1)
         val height = (page.height * scale).roundToInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
           bitmap.eraseColor(Color.WHITE)
           page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-          check(bitmap.compress(Bitmap.CompressFormat.JPEG, if (edge > 384) 95 else 85, output))
-          width.toDouble() / height
+          if (output == null && android.os.Build.VERSION.SDK_INT >= 31) {
+            reply.data.putParcelable("page", bitmap.asShared())
+          } else {
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, if (edge > 384) 95 else 85, checkNotNull(output)))
+          }
+          page.width.toDouble() / page.height
         } finally {
           bitmap.recycle()
         }

@@ -9,6 +9,16 @@ import { pageLabel, type PageCount, type Pagination } from './pagination';
 import type { Theme } from '../theme/themes';
 import { displayPercent } from './location';
 
+type Drag = {
+  pageX: number;
+  origin: number;
+  last: number;
+};
+
+function clamp(value: number) {
+  return Math.min(1, Math.max(0, value));
+}
+
 export function ProgressControl({
   theme,
   pagination,
@@ -20,24 +30,59 @@ export function ProgressControl({
   pagination: Pagination;
   pages: PageCount;
   progress: number;
-  jump: (position: string) => void;
+  jump: (position: string) => Promise<void>;
 }) {
   const [preview, setPreview] = useState<number>();
   const width = useRef(0);
+  const drag = useRef<Drag | undefined>(undefined);
+  const seeking = useRef(false);
   const value = preview ?? progress;
   const percent = displayPercent(value);
   const label = pageLabel(
-    preview == null ? pages : pagination.at(pagination.seek(value), value >= 1),
+    value === progress
+      ? pages
+      : pagination.at(pagination.seek(value), value >= 1),
   );
-  function point(event: GestureResponderEvent) {
-    return Math.min(
-      1,
-      Math.max(0, event.nativeEvent.locationX / Math.max(1, width.current)),
-    );
-  }
-  function seek(to: number) {
+  function cancel() {
+    drag.current = undefined;
     setPreview(undefined);
-    jump(pagination.seek(to));
+  }
+  function begin({ nativeEvent: e }: GestureResponderEvent) {
+    if (seeking.current || !width.current || e.touches.length !== 1) return;
+    // The track owns the touch. Use local coordinates only once, before
+    // the thumb moves, then follow the finger relative to that starting point.
+    const grab = Math.abs(e.locationX - progress * width.current) <= 8;
+    const origin = grab ? progress : clamp(e.locationX / width.current);
+    drag.current = { pageX: e.pageX, origin, last: origin };
+    setPreview(origin);
+  }
+  function move({ nativeEvent: e }: GestureResponderEvent) {
+    const start = drag.current;
+    if (!start) return;
+    if (e.touches.length !== 1 || !width.current) return cancel();
+    const next = clamp(start.origin + (e.pageX - start.pageX) / width.current);
+    if (start.last === next) return;
+    start.last = next;
+    setPreview(next);
+  }
+  async function seek(to: number) {
+    if (seeking.current) return;
+    const target = clamp(to);
+    if (target === progress) return cancel();
+    seeking.current = true;
+    setPreview(target);
+    try {
+      // Keep the destination visible while the old position is being saved.
+      await jump(pagination.seek(target));
+    } finally {
+      seeking.current = false;
+      cancel();
+    }
+  }
+  function release() {
+    const current = drag.current;
+    drag.current = undefined;
+    if (current) return seek(current.last);
   }
   return (
     <View style={styles.frame}>
@@ -49,6 +94,7 @@ export function ProgressControl({
       </View>
       <View
         testID="reader-seek"
+        pointerEvents="box-only"
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Reading progress"
@@ -66,13 +112,15 @@ export function ProgressControl({
         }
         style={styles.track}
         onLayout={e => {
+          if (drag.current && width.current !== e.nativeEvent.layout.width)
+            cancel();
           width.current = e.nativeEvent.layout.width;
         }}
-        onStartShouldSetResponder={() => true}
-        onResponderGrant={e => setPreview(point(e))}
-        onResponderMove={e => setPreview(point(e))}
-        onResponderRelease={e => seek(point(e))}
-        onResponderTerminate={() => setPreview(undefined)}
+        onStartShouldSetResponder={() => width.current > 0 && !seeking.current}
+        onResponderGrant={begin}
+        onResponderMove={move}
+        onResponderRelease={release}
+        onResponderTerminate={cancel}
       >
         <View
           pointerEvents="none"

@@ -9,6 +9,7 @@ import { LibrarySheet, MenuRow } from '../library/LibrarySheet';
 import device from './NativeReaderDevice';
 import { findMatches, positionFor, type Passage } from './passages';
 import type { Pagination } from './pagination';
+import { ColorWheel, HighlightPicker } from './HighlightPicker';
 import { labels, shades, createMark, type Mark } from './marks';
 
 type Common = {
@@ -284,6 +285,8 @@ export function MarkEditor({
 }) {
   const [note, setNote] = useState(mark?.note ?? '');
   const [color, setColor] = useState(mark?.color ?? '');
+  const [custom, setCustom] = useState(false);
+  const [held, setHeld] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const excerpt = passage?.text ?? mark?.quote ?? '';
@@ -317,6 +320,7 @@ export function MarkEditor({
   return (
     <LibrarySheet
       title={(mark ? 'Edit ' : 'Add ') + name}
+      locked={held}
       theme={theme}
       close={close}
     >
@@ -333,7 +337,10 @@ export function MarkEditor({
                   accessibilityRole="radio"
                   accessibilityLabel={shadeName}
                   accessibilityState={{ checked: tint === color }}
-                  onPress={() => setColor(tint)}
+                  onPress={() => {
+                    setCustom(false);
+                    setColor(tint);
+                  }}
                   style={[
                     styles.swatch,
                     {
@@ -343,7 +350,35 @@ export function MarkEditor({
                   ]}
                 />
               ))}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Custom highlight color"
+                accessibilityState={{ expanded: custom }}
+                onPress={() => setCustom(!custom)}
+                style={[
+                  styles.swatch,
+                  styles.custom,
+                  {
+                    borderColor:
+                      custom || !shades.some(([, tint]) => tint === color)
+                        ? theme.text
+                        : theme.surface,
+                    backgroundColor: color,
+                  },
+                ]}
+              >
+                <ColorWheel />
+              </Pressable>
             </View>
+          )}
+          {custom && (
+            <HighlightPicker
+              theme={theme}
+              initial={color}
+              text={excerpt}
+              lock={setHeld}
+              change={setColor}
+            />
           )}
           {device && (
             <View style={styles.row}>
@@ -419,9 +454,11 @@ const styles = StyleSheet.create({
     padding: 12,
     fontSize: 16,
   },
+  custom: { alignItems: 'center', justifyContent: 'center' },
   colors: {
     flexDirection: 'row',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 4,
     justifyContent: 'center',
     marginVertical: 12,
   },

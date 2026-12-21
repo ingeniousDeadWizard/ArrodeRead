@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   Image,
+  PixelRatio,
   Pressable,
   ScrollView,
   type ScrollViewInstance,
@@ -25,6 +26,8 @@ import catalog, {
 import type { Theme } from '../theme/themes';
 import {
   bookmarkAt,
+  pdfFling,
+  pdfPageToRelease,
   restoreY,
   windowPlan,
   type Bookmark,
@@ -67,6 +70,10 @@ type Props = {
 
 const keepVisible = { minIndexForVisible: 0 };
 
+function pdfHeight(width: number, aspectRatio?: number) {
+  return PixelRatio.roundToNearestPixel(width / (aspectRatio || 0.707));
+}
+
 export const ReadingFlow = memo(function BookFlow({
   actions,
   scroll,
@@ -91,6 +98,7 @@ export const ReadingFlow = memo(function BookFlow({
   pdfText,
 }: Props) {
   const transforming = useRef(false);
+  const selectionSession = useRef(0);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   // Scale the viewport itself. Its children always lay out at the original
   // width, so line breaks, ink coordinates and virtual page sizes stay fixed.
@@ -98,15 +106,18 @@ export const ReadingFlow = memo(function BookFlow({
   const viewport = fullHeight / zoom.scale;
   const scrollY = useRef(0);
   const previousShift = useRef(zoom.shift);
-  const [index, setIndex] = useState(
-    () => location(bookmark.current.position).index,
-  );
+  const [{ index, backwards }, setLocation] = useState(() => ({
+    index: location(bookmark.current.position).index,
+    backwards: false,
+  }));
   const [pages, setPages] = useState<Page[]>([
     { index, content: initial, height: 0 },
   ]);
+  const [spaceAbove, setSpaceAbove] = useState(0);
   const [retry, setRetry] = useState<number>();
   const restoring = useRef(true);
   const [moving, setMoving] = useState(false);
+  const [fling, setFling] = useState<ReturnType<typeof pdfFling>>();
   const movingNow = useRef(false);
   const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(idle.current), []);
@@ -119,6 +130,7 @@ export const ReadingFlow = memo(function BookFlow({
     idle.current = setTimeout(() => {
       movingNow.current = false;
       setMoving(false);
+      setFling(undefined);
     }, 160);
   }
   const lines = useRef(new Map<number, Line[]>()).current;
@@ -127,18 +139,55 @@ export const ReadingFlow = memo(function BookFlow({
     if (restoring.current) setRevision(n => n + 1);
   }, []);
   const count = initial.count;
-  const measured = viewport > 0 && pages.every(page => page.height > 0);
+  const unmeasured = pages.filter(page => !page.height);
+  const measured = viewport > 0 && !unmeasured.length;
   const pdf = book.format === 'PDF';
-  const plan = measured
-    ? windowPlan(pages, index, count, pdf ? fullHeight * 2 : fullHeight)
-    : undefined;
+  const imageMode = pdf && !pdfText;
+  const topInset = imageMode ? spaceAbove : 0;
   useLayoutEffect(() => {
+    setSpaceAbove(0);
+  }, [width, imageMode]);
+  // Allow a second image to be in layout during a fast forward fling.
+  // Never estimate the offset above the reader or a failed page.
+  const canPrefetch =
+    imageMode &&
+    !restoring.current &&
+    viewport > 0 &&
+    width > 0 &&
+    unmeasured.length > 0 &&
+    unmeasured.length <= (fling === 'forward' ? 2 : 1) &&
+    unmeasured.every(page => !!page.content?.imageUri);
+  const pageWindow =
+    measured || canPrefetch
+      ? windowPlan(
+          pages,
+          index,
+          count,
+          pdfText ? fullHeight * 2 : fullHeight,
+          imageMode
+            ? {
+                width,
+                backwards: fling ? fling === 'backward' : backwards,
+                fast: !!fling,
+              }
+            : undefined,
+        )
+      : undefined;
+  const plan = measured ? pageWindow : undefined;
+  useLayoutEffect(() => {
+    if (pdf) return;
     for (const page of pages) {
       if (page.content) pagination.measure(page.index, page.height, fullHeight);
     }
     onPosition(bookmark.current);
-  }, [pages, pagination, fullHeight, bookmark, onPosition]);
-  const request = retry ?? plan?.load;
+  }, [pages, pagination, fullHeight, bookmark, onPosition, pdf]);
+  const request = retry ?? pageWindow?.load;
+  const release =
+    imageMode && pageWindow && retry == null
+      ? pdfPageToRelease(pages, pageWindow)
+      : undefined;
+  const prepend = imageMode && request === pages[0].index - 1;
+  const releasedHeight = release === pages[0].index ? pages[0].height : 0;
   // The isolated renderer skips text extraction during normal page turns.
   // Only request text for the pages in the current window in Text view.
   const textIndex =
@@ -184,7 +233,13 @@ export const ReadingFlow = memo(function BookFlow({
   const imageError = useCallback((uri: string) => {
     setPages(current =>
       current.map(item =>
-        item.content?.imageUri === uri ? { ...item, content: undefined } : item,
+        item.content?.imageUri === uri
+          ? {
+              ...item,
+              failedRatio: item.content.aspectRatio,
+              content: undefined,
+            }
+          : item,
       ),
     );
   }, []);
@@ -194,6 +249,16 @@ export const ReadingFlow = memo(function BookFlow({
     let active = true;
     function insert(page: Page) {
       if (!active) return;
+      // Keep the same coordinates for the pages on screen. Reserve the
+      // exact space of released images, then fill it again on reversal.
+      if (releasedHeight) setSpaceAbove(top => top + releasedHeight);
+      if (prepend) {
+        const height = pdfHeight(width, page.content?.aspectRatio);
+        page = { ...page, height };
+        setSpaceAbove(top =>
+          page.index === 0 ? 0 : Math.max(0, top - height),
+        );
+      }
       setPages(current => {
         if (current.some(item => item.index === page.index)) {
           return current.map(item =>
@@ -207,9 +272,13 @@ export const ReadingFlow = memo(function BookFlow({
           page.index !== current[current.length - 1].index + 1
         )
           return current;
+        const kept =
+          release == null
+            ? current
+            : current.filter(item => item.index !== release);
         return page.index < current[0].index
-          ? [page, ...current]
-          : [...current, page];
+          ? [page, ...kept]
+          : [...kept, page];
       });
       setRetry(undefined);
     }
@@ -220,14 +289,13 @@ export const ReadingFlow = memo(function BookFlow({
     return () => {
       active = false;
     };
-  }, [book.id, request]);
+  }, [book.id, request, release, releasedHeight, prepend, width]);
 
   useLayoutEffect(() => {
     if (!plan) return;
-    // Prepending or removing pages above the viewport forces Android to
-    // adjust the scroll offset. Delay trimming during a fling, within a
-    // small memory bound so rapid scrolling cannot retain an entire PDF.
+    // PDF images leave the window only as their replacements arrive.
     if (
+      !imageMode &&
       (!moving || pages.length > 10) &&
       (plan.first > 0 || plan.last < pages.length - 1)
     ) {
@@ -241,7 +309,7 @@ export const ReadingFlow = memo(function BookFlow({
     const content = pages.find(page => page.index === targetIndex)?.content;
     if (
       start != null &&
-      start > 0 &&
+      start !== 0 &&
       content?.text &&
       !content.imageUri &&
       !rows
@@ -249,8 +317,9 @@ export const ReadingFlow = memo(function BookFlow({
       return;
     // Restoring a final line by character alone can leave a few pixels
     // of scroll and turn 100% back into 99% when the book opens again.
+    const beginning = start === 0 && location(position).offset === 0;
     const line =
-      bookmark.current.progress < 1 && start != null && rows
+      !beginning && bookmark.current.progress < 1 && start != null && rows
         ? lineAt(rows, start, 'start')
         : undefined;
     const target = line
@@ -261,8 +330,8 @@ export const ReadingFlow = memo(function BookFlow({
     if (target + viewport > total && pages[pages.length - 1].index < count - 1)
       return;
     const y = Math.max(0, Math.min(target, total - viewport));
-    scrollY.current = y;
-    scroll.current?.scrollTo({ y, animated: false });
+    scrollY.current = topInset + y;
+    scroll.current?.scrollTo({ y: scrollY.current, animated: false });
     restoring.current = false;
     const point = bookmarkAt(pages, count, y, viewport);
     if (point.progress === 1 && !pages[pages.length - 1].content)
@@ -281,6 +350,8 @@ export const ReadingFlow = memo(function BookFlow({
     lines,
     onPosition,
     moving,
+    imageMode,
+    topInset,
     scroll,
   ]);
 
@@ -291,13 +362,17 @@ export const ReadingFlow = memo(function BookFlow({
     const total = pages.reduce((sum, page) => sum + page.height, 0);
     scrollY.current = Math.max(
       0,
-      Math.min(total - viewport, scrollY.current + delta),
+      Math.min(topInset + total - viewport, scrollY.current + delta),
     );
     scroll.current?.scrollTo({ y: scrollY.current, animated: false });
-  }, [zoom.shift, viewport, pages, scroll]);
+  }, [zoom.shift, viewport, pages, scroll, topInset]);
 
   function measure(page: Page, height: number) {
     if (height === page.height) return;
+    // Yoga rounds the top and bottom separately. After a prepend, the
+    // same PDF can measure one device pixel taller. That is not a reflow
+    // and must never trigger scrollTo in the middle of a fling.
+    if (imageMode && page.height && Math.abs(height - page.height) < 1) return;
     if (page.height) restoring.current = true;
     setPages(current =>
       current.map(item =>
@@ -315,32 +390,56 @@ export const ReadingFlow = memo(function BookFlow({
       contentSize?.height,
     );
   }
-  function recordPosition(y: number, visible: number, contentHeight?: number) {
+  function recordPosition(
+    offset: number,
+    visible: number,
+    contentHeight?: number,
+  ) {
     if (restoring.current || !visible) return;
-    scrollY.current = y;
+    scrollY.current = offset;
+    const y = offset - topInset;
     noteMotion();
     // While a neighbor is being measured, scroll events still belong
     // to the visible pages and may be the final event of a fling.
     const measuredPages = pages.filter(page => page.height > 0);
     if (!measuredPages.length) return;
-    const next = bookmarkAt(measuredPages, count, y, visible, contentHeight);
+    const next = bookmarkAt(
+      measuredPages,
+      count,
+      y,
+      visible,
+      contentHeight == null ? undefined : contentHeight - topInset,
+    );
     if (next.progress === 1 && !measuredPages[measuredPages.length - 1].content)
       next.progress = (count - 1) / count;
     const rows = lines.get(next.index);
     if (rows && next.progress < 1) {
       const local = y - restoreY(measuredPages, next.index + ':0', visible);
       const line = lineAt(rows, local + 1, 'y');
-      if (line) next.position += ':' + line.start;
+      if (line && !line.image) next.position += ':' + line.start;
     }
     bookmark.current = next;
     onPosition(next);
-    if (next.index !== index) setIndex(next.index);
+    if (next.index !== index)
+      setLocation({ index: next.index, backwards: next.index < index });
   }
 
+  // Only upgrade visible pages after zoom and scroll settle. A normal
+  // resolution page remains underneath until the detailed image is ready.
+  const visibleDetail = new Set<number>();
+  if (pdf && !pdfText && zoom.scale > 1) {
+    let top = topInset;
+    for (const page of pages) {
+      if (top >= scrollY.current + viewport || visibleDetail.size === 2) break;
+      top += page.height;
+      if (top > scrollY.current) visibleDetail.add(page.index);
+    }
+  }
   const contentView = (
     <ScrollView
       testID="reading-flow"
       ref={scroll}
+      contentContainerStyle={topInset ? { paddingTop: topInset } : undefined}
       style={
         !NativeViewport && frameHeight
           ? [
@@ -361,16 +460,22 @@ export const ReadingFlow = memo(function BookFlow({
       scrollEventThrottle={32}
       scrollEnabled={!ink.drawing && !locked}
       onScrollBeginDrag={() => {
+        selectionSession.current++;
+        setFling(undefined);
         noteMotion();
         onDrag();
       }}
       onScroll={track}
-      onScrollEndDrag={track}
+      onScrollEndDrag={event => {
+        track(event);
+        if (imageMode && !restoring.current) {
+          setFling(pdfFling(event.nativeEvent.velocity?.y ?? 0, viewport));
+        }
+      }}
       onMomentumScrollEnd={track}
     >
       {pages.map(page => {
         const { content } = page;
-        const imageHeight = width / (content?.aspectRatio || 0.707);
         return (
           <View
             key={page.index}
@@ -387,7 +492,10 @@ export const ReadingFlow = memo(function BookFlow({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Retry loading"
-                style={styles.retry}
+                style={[
+                  styles.retry,
+                  imageMode && { height: pdfHeight(width, page.failedRatio) },
+                ]}
                 onPress={() => setRetry(page.index)}
               >
                 <Text style={{ color: theme.accent }}>
@@ -397,17 +505,30 @@ export const ReadingFlow = memo(function BookFlow({
             ) : content.imageUri && !(pdfText && content.text?.trim()) ? (
               <PdfPage
                 {...actions}
+                divider={page.index < count - 1}
+                session={selectionSession}
+                selection={
+                  actions.selection?.index === page.index
+                    ? actions.selection
+                    : undefined
+                }
+                detail={visibleDetail.has(page.index)}
+                moving={moving && visibleDetail.has(page.index)}
                 id={book.id}
                 index={page.index}
                 uri={content.imageUri}
                 width={width}
-                height={imageHeight}
+                height={pdfHeight(width, content.aspectRatio)}
                 scale={zoom.scale}
                 marks={marks}
                 ink={ink}
                 retry={imageError}
               />
-            ) : !content.text && page.index === 0 && book.coverUri ? (
+            ) : page.index === 0 &&
+              book.coverUri &&
+              !content.annotation &&
+              !content.spans?.some(span => span.kind === 'image') &&
+              !content.text?.replace(/[\s\u200b\ufffc]/g, '') ? (
               <View>
                 <Image
                   source={{ uri: book.coverUri }}
@@ -417,9 +538,12 @@ export const ReadingFlow = memo(function BookFlow({
                 />
                 <InkLayer page={`text-${page.index}`} ink={ink} />
               </View>
-            ) : content.text ? (
+            ) : content.text || content.spans?.length || content.annotation ? (
               <View>
                 <BookText
+                  fictionBook={
+                    book.format === 'FB2' || book.format === 'FB2.ZIP'
+                  }
                   edit={actions.edit}
                   section={content}
                   index={page.index}
@@ -451,6 +575,7 @@ export const ReadingFlow = memo(function BookFlow({
       zoomCommand={command}
       gesturesEnabled={!ink.drawing && !locked}
       onViewportChange={({ nativeEvent: { scale, active, offset } }) => {
+        if (active) selectionSession.current++;
         transforming.current = active;
         onScale(scale, active);
         if (!active) recordPosition(offset, fullHeight / scale);
@@ -466,5 +591,5 @@ const styles = StyleSheet.create({
   viewport: { flexGrow: 0, flexShrink: 0, transformOrigin: 'top left' },
   finalPage: { paddingBottom: 84 },
   space: { height: 24 },
-  retry: { padding: 24, alignItems: 'center' },
+  retry: { padding: 24, alignItems: 'center', justifyContent: 'center' },
 });

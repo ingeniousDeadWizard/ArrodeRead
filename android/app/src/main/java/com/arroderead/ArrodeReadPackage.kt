@@ -9,7 +9,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class ArrodeReadPackage : BaseReactPackage() {
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<in Nothing, in Nothing>> =
-      listOf(ArrodeInkManager(), ArrodeViewportManager())
+      listOf(ArrodeInkManager(), ArrodeViewportManager(), ArrodePdfImageManager())
 
   override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
       when (name) {

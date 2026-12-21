@@ -42,7 +42,7 @@ export function useInk(book: string, warn: (message: string) => void) {
   const pending = useRef(Promise.resolve());
   const load = useCallback(
     async (page: InkPage) => {
-      if (data.current[page]) return;
+      if (data.current[page]) return true;
       try {
         const name = key(book, page);
         const raw = (await readerStorage.getMany([name]))[name];
@@ -50,9 +50,13 @@ export function useInk(book: string, warn: (message: string) => void) {
         if (!Array.isArray(strokes) || strokes.some(s => typeof s !== 'string'))
           throw new Error();
         data.current[page] = strokes;
-        setPages({ ...data.current });
+        // Blank pages do not need a canvas. Avoid invalidating every
+        // mounted page for each empty storage read during a PDF fling.
+        if (strokes.length) setPages({ ...data.current });
+        return true;
       } catch {
         warn('Couldn’t open the drawings on this page.');
+        return false;
       }
     },
     [book, warn],
@@ -117,10 +121,19 @@ export function useInk(book: string, warn: (message: string) => void) {
 type Ink = ReturnType<typeof useInk>;
 export function InkLayer({ ink, page }: { ink: Ink; page: InkPage }) {
   const { load } = ink;
+  const [loaded, setLoaded] = useState<InkPage>();
   useEffect(() => {
-    if (device?.bindSelection) load(page);
+    if (!device?.bindSelection) return;
+    let active = true;
+    load(page).then(ok => {
+      if (active && ok) setLoaded(page);
+    });
+    return () => {
+      active = false;
+    };
   }, [load, page]);
-  const paths = ink.pages[page];
+  const paths =
+    ink.pages[page] ?? (ink.drawing && loaded === page ? [] : undefined);
   if (!paths || (!ink.drawing && !paths.length)) return null;
   const Canvas: typeof import('./ArrodeInkNativeComponent').default =
     require('./ArrodeInkNativeComponent').default;

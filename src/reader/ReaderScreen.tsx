@@ -164,11 +164,17 @@ export function ReaderScreen({
     error ||
     saveError ||
     !!store.warning;
+  const pageWidth = frame.width || width;
+  const pageHeight = frame.height || height;
+  // In landscape Android can put the navigation bar on the side.
+  // Revealing it changes the book width and resets zoom. Keep the window
+  // immersive and toggle only the two overlays on a page tap.
+  const immersive = pageWidth > pageHeight || !controls;
   const clearSelection = useCallback(() => {
     if (selection) dismiss();
   }, [selection, dismiss]);
   const gestures = useReadingGestures(
-    frame.width || width,
+    pageWidth,
     pdfPage,
     () => {
       if (selection) {
@@ -206,8 +212,8 @@ export function ReaderScreen({
   );
   const count = section?.count ?? 0;
   const layoutKey = [
-    width,
-    height,
+    pageWidth,
+    pageHeight,
     fontScale,
     settings.font,
     store.font,
@@ -284,7 +290,7 @@ export function ReaderScreen({
     device
       ?.display(
         true,
-        !controls,
+        immersive,
         settings.awake,
         settings.brightness,
         settings.orientation,
@@ -292,7 +298,7 @@ export function ReaderScreen({
       .catch(() => setWarning('Display controls are unavailable.'));
   }, [
     ready,
-    controls,
+    immersive,
     settings.awake,
     settings.brightness,
     settings.orientation,
@@ -444,6 +450,13 @@ export function ReaderScreen({
     );
   }
   const common = { theme, go, close: closePanel };
+  // Rounded percentages are for labels only. A one-percent step can span
+  // several PDF pages, so place the thumb at the actual reading position.
+  const exactProgress =
+    pagination?.progress(
+      bookmark.current.position,
+      bookmark.current.progress,
+    ) ?? bookmark.current.progress;
   const atEnd =
     !!section && status.percent === 100 && book.readingStatus !== 'finished';
   function corner() {
@@ -456,10 +469,10 @@ export function ReaderScreen({
   return (
     <SafeAreaView
       style={[styles.screen, { backgroundColor: pageTheme.background }]}
-      edges={['left', 'right']}
+      edges={pdfPage ? [] : ['left', 'right']}
     >
       <StatusBar
-        hidden={!controls}
+        hidden={immersive}
         barStyle={theme.dark ? 'light-content' : 'dark-content'}
       />
       <View
@@ -500,7 +513,7 @@ export function ReaderScreen({
             theme={pageTheme}
             zoom={zoom}
             frameHeight={frame.height}
-            width={frame.width || width}
+            width={pageWidth}
             initial={section}
             bookmark={bookmark}
             settings={settings}
@@ -534,7 +547,7 @@ export function ReaderScreen({
             />
           )}
           <SafeAreaView
-            edges={['top']}
+            edges={['top', 'left', 'right']}
             style={[styles.top, { backgroundColor: theme.surface }]}
           >
             <View style={styles.toolbar}>
@@ -584,7 +597,7 @@ export function ReaderScreen({
           </SafeAreaView>
           {section && pagination && !quickLight && (
             <SafeAreaView
-              edges={['bottom']}
+              edges={['bottom', 'left', 'right']}
               style={[styles.bottom, { backgroundColor: theme.surface }]}
             >
               {drawing ? (
@@ -596,7 +609,7 @@ export function ReaderScreen({
                     <ReaderStatus
                       theme={theme}
                       settings={settings}
-                      progress={status.percent / 100}
+                      progress={exactProgress}
                       pages={status.pages}
                       seconds={savedSeconds}
                     />
@@ -606,10 +619,10 @@ export function ReaderScreen({
                       theme={theme}
                       pagination={pagination}
                       pages={status.pages}
-                      progress={status.percent / 100}
+                      progress={exactProgress}
                       jump={position => {
                         setReturnTo(bookmark.current.position);
-                        go(position);
+                        return go(position);
                       }}
                     />
                   )}

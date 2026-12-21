@@ -41,10 +41,12 @@ export type BookSpan = {
   end: number;
   kind: string;
   value?: string;
+  aspectRatio?: number;
 };
 
 export type BookSection = {
   spans?: Array<BookSpan>;
+  annotation?: string;
   count: number;
   size?: number;
   description?: string;
@@ -77,6 +79,7 @@ export interface Spec extends TurboModule {
   shelves(): Promise<Array<CustomShelf>>;
   saveShelf(id: number, name: string, bookIds: Array<string>): Promise<number>;
   deleteShelf(id: number): Promise<void>;
+  readPdfDetail(id: string, index: number): Promise<string>;
   selectPdf(
     id: string,
     index: number,

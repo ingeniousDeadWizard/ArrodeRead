@@ -83,6 +83,50 @@ internal class BookEpub(private val open: () -> InputStream) {
   fun illustration(index: Int, source: String) =
       entry(resolve(chapters[index], source), 6 * 1024 * 1024)
 
+  private val stylesheets = mutableMapOf<String, String>()
+
+  fun stylesheet(index: Int, source: String): String {
+    val path = resolve(chapters[index], source)
+    stylesheets[path]?.let { return it }
+    val css = entry(path, 256 * 1024).toString(Charsets.UTF_8)
+    if (stylesheets.size < 16) stylesheets[path] = css
+    return css
+  }
+
+  // Read the chapter's missing pictures in a single bounded ZIP pass.
+  // Non-seekable document providers would otherwise reopen the whole book
+  // for each picture. Ignore remote, missing and oversized entries individually.
+  fun illustrations(index: Int, sources: Set<String>, save: (String, ByteArray) -> Unit) {
+    val wanted = mutableMapOf<String, MutableList<String>>()
+    for (source in sources) {
+      val path = runCatching { resolve(chapters[index], source) }.getOrNull() ?: continue
+      wanted.getOrPut(path) { mutableListOf() }.add(source)
+    }
+    if (wanted.isEmpty()) return
+    ZipInputStream(open().buffered()).use { zip ->
+      val buffer = ByteArray(16384)
+      var remaining = 48 * 1024 * 1024
+      repeat(4096) {
+        val name = zip.nextEntry?.name ?: return
+        val matches = wanted.remove(name)
+        var output = if (matches != null) ByteArrayOutputStream() else null
+        while (true) {
+          val count = zip.read(buffer)
+          if (count < 0) break
+          remaining -= count
+          if (remaining < 0) return
+          if (output != null && output.size() + count > 8 * 1024 * 1024) output = null
+          output?.write(buffer, 0, count)
+        }
+        if (matches != null && output != null) {
+          val bytes = output.toByteArray()
+          for (source in matches) save(source, bytes)
+        }
+        if (wanted.isEmpty()) return
+      }
+    }
+  }
+
   private class Navigation : DefaultHandler() {
     val names = mutableMapOf<String, String>()
     val links = mutableListOf<Pair<String, String>>()

@@ -141,6 +141,14 @@ export function useAnnotations(
       if (event.action === 'Dismiss') {
         setSelection(previous => (previous?.boxes ? previous : undefined));
       } else if (event.text.trim()) {
+        // A selection starting before the first printed word can include
+        // the visual first-line indent. Exclude it from saved quotes.
+        if (event.text.startsWith('\u2003'))
+          event = {
+            ...event,
+            text: event.text.slice(1),
+            start: event.start + 1,
+          };
         if (event.action === 'Select') setSelection(event);
         else return apply(event, event.action);
       }

@@ -83,6 +83,7 @@ class ReaderDeviceModule(private val app: ReactApplicationContext) : NativeReade
 
   override fun display(active: Boolean, immersive: Boolean, keepAwake: Boolean,
       brightness: Double, orientation: String, promise: Promise) {
+    if (!active) PdfBitmaps.clear()
     app.runOnUiQueueThread {
       try {
         val activity = checkNotNull(app.currentActivity)

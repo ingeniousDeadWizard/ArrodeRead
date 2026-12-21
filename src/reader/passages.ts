@@ -7,8 +7,9 @@ export type Passage = {
   text: string;
   boxes?: Box[];
 };
-export type Selection = Passage & { anchor: number };
-export type Line = { start: number; y: number };
+export type Selection = Passage & { anchor: number; bottom?: number };
+export type Line = { start: number; y: number; image?: boolean };
+export type TextRun = { from: number; text: string; styles: BookSpan[] };
 
 export function positionFor(index: number, start = 0) {
   return `${index}:0:flow:${start}`;
@@ -16,7 +17,9 @@ export function positionFor(index: number, start = 0) {
 
 export function characterAt(position: string) {
   const start = Number(position.split(':')[3]);
-  return Number.isSafeInteger(start) && start >= 0 ? start : undefined;
+  // An FB2 annotation precedes body character zero. Keep body coordinates
+  // unchanged for existing highlights, saved positions and search results.
+  return Number.isSafeInteger(start) ? start : undefined;
 }
 
 export function lineAt(lines: Line[], value: number, by: 'y' | 'start') {
@@ -52,6 +55,48 @@ export function splitParagraphs(text: string) {
   return parts;
 }
 
+// FB2 images occupy no text characters, and a subtitle can touch the next
+// paragraph in the stored text. Split the layout without editing the text.
+function layoutParts(
+  text: string,
+  spans: BookSpan[],
+): {
+  start: number;
+  end: number;
+  picture?: BookSpan;
+}[] {
+  const points = new Set<number>();
+  const pictures: BookSpan[] = [];
+  for (const span of spans) {
+    if (span.kind === 'subtitle') {
+      points.add(span.start);
+      points.add(span.end);
+    } else if (span.kind === 'image' && span.start === span.end && span.value) {
+      points.add(span.start);
+      pictures.push(span);
+    }
+  }
+  const parts = splitParagraphs(text);
+  if (!points.size) return parts;
+  const breaks = [...points].sort((a, b) => a - b);
+  const result: { start: number; end: number; picture?: BookSpan }[] = [];
+  let cursor = 0;
+  for (const part of parts) {
+    let start = part.start;
+    while (breaks[cursor] < part.end) {
+      const cut = breaks[cursor++];
+      if (cut > start) {
+        result.push({ start, end: cut });
+        start = cut;
+      }
+    }
+    result.push({ start, end: part.end });
+  }
+  for (const picture of pictures)
+    result.push({ start: picture.start, end: picture.end, picture });
+  return result.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
 // Split at style boundaries so a highlight can overlap a link or bold phrase.
 export function textRuns(text: string, spans: BookSpan[]) {
   const ordered = spans
@@ -59,7 +104,14 @@ export function textRuns(text: string, spans: BookSpan[]) {
     .sort((a, b) => a.start - b.start);
   let active: BookSpan[] = [];
   let cursor = 0;
-  return splitParagraphs(text).map(({ start, end }) => {
+  return layoutParts(text, spans).map(part => {
+    const { start, end } = part;
+    if (part.picture)
+      return {
+        start,
+        end,
+        runs: [{ from: start, text: '', styles: [part.picture] }],
+      };
     active = active.filter(s => s.end > start);
     while (cursor < ordered.length && ordered[cursor].start < end) {
       const range = ordered[cursor++];
@@ -71,7 +123,7 @@ export function textRuns(text: string, spans: BookSpan[]) {
       edges.add(Math.min(end, span.end));
     }
     const sorted = [...edges].sort((a, b) => a - b);
-    const runs = sorted.slice(0, -1).map((from, i) => ({
+    const runs: TextRun[] = sorted.slice(0, -1).map((from, i) => ({
       from,
       text: text.slice(from, sorted[i + 1]),
       styles: active.filter(s => s.start <= from && s.end > from),

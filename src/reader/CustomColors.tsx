@@ -125,7 +125,7 @@ export function CustomColors({ theme, settings, font, update, lock }: Props) {
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
-function ColorDiagram({
+export function ColorDiagram({
   value,
   lock,
   change,

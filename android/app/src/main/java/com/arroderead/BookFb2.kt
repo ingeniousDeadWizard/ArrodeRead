@@ -25,13 +25,13 @@ internal class BookFb2(private val decode: (String) -> ByteArray) : DefaultHandl
   private var title: String? = null
   private var author: String? = null
   private var image: ByteArray? = null
-  private var body: StringBuilder? = null
-  private var insideBody = false
+  private var content: Fb2Content? = null
 
-  fun readBody(input: InputStream, zipped: Boolean): String {
-    body = StringBuilder()
+  fun publication(input: InputStream, zipped: Boolean, save: (ByteArray) -> String?): Fb2Content.Publication {
+    val reader = Fb2Content { save(decode(it)) }
+    content = reader
     read(input, zipped)
-    return body.toString().trim().also { require(it.isNotEmpty()) }
+    return reader.finish()
   }
 
   fun read(input: InputStream, zipped: Boolean): BookDetails {
@@ -86,10 +86,7 @@ internal class BookFb2(private val decode: (String) -> ByteArray) : DefaultHandl
   private class Complete : SAXException()
 
   override fun startElement(uri: String, local: String, name: String, attrs: Attributes) {
-    if (body != null) {
-      if (local == "body") insideBody = true
-      return
-    }
+    content?.let { return it.start(local, attrs) }
     if (local == "binary" && coverId != null && attrs.getValue("id") == coverId) {
       field = local
       text.setLength(0)
@@ -112,12 +109,7 @@ internal class BookFb2(private val decode: (String) -> ByteArray) : DefaultHandl
   }
 
   override fun characters(chars: CharArray, start: Int, length: Int) {
-    if (insideBody) {
-      val result = checkNotNull(body)
-      require(result.length + length <= 8 * 1024 * 1024)
-      result.append(chars, start, length)
-      return
-    }
+    content?.let { return it.characters(chars, start, length) }
     if (field == null) return
     if (field == "binary") {
       if (text.length + length > 8 * 1024 * 1024) throw Complete()
@@ -128,11 +120,7 @@ internal class BookFb2(private val decode: (String) -> ByteArray) : DefaultHandl
   }
 
   override fun endElement(uri: String, local: String, name: String) {
-    if (body != null) {
-      if (insideBody && local in listOf("p", "v", "title", "empty-line")) body?.append("\n\n")
-      if (local == "body") insideBody = false
-      return
-    }
+    content?.let { return it.end(local) }
     if (local == field) {
       field = null
       if (local == "binary") {
