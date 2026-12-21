@@ -4,8 +4,14 @@ ArrodeRead is an Android app in development for reading EPUBs and PDFs offline,
 without ads. Keep one copy of a book, place it on several shelves, and
 resume from the same position on any shelf.
 
-**Current status** — Choose a theme on first launch. Open ☰ from Library
-or All Documents to switch screens or change settings. In **All Documents**,
+On first launch, tap **Get Started** and choose an app theme. Try a page
+color, typeface and text size on a sample page, or tap **Skip** to keep
+the current reading settings. **Add your first book** opens Android’s file
+picker and places the selected book in Library. **Explore Library** finishes
+setup without choosing a file. Later launches go straight to Library.
+
+Open ☰ from Library or All Documents to switch screens or change settings.
+In **All Documents**,
 use **Choose file** for a single EPUB, PDF,
 FB2, FB2.ZIP, or TXT document.
 Tap a title or cover to read immediately. Hold it for details and actions.
@@ -80,6 +86,8 @@ Lavender icon.
 
 Tap a cover to open the full-screen reader. Scroll vertically across
 chapters or PDF pages. Tap the page to show or hide the controls.
+In landscape, the controls appear over the page while Android’s system
+bars stay hidden. Swipe in from the edge to reveal the system bars.
 Android Back or **×** saves your position and returns to the screen you
 opened the book from. All Documents keeps your search, filters and scroll
 position. A document may move or disappear if its reading status changes
@@ -120,22 +128,34 @@ time are estimates.
   Mono, Casual and Cursive. The actual fonts depend on your Android device.
   **Import font** accepts one TTF or OTF up to 16 MB. Importing a new
   font replaces the previous local copy.
-- **Chapters** jumps to a chapter or page. EPUBs support basic headings, emphasis,
+- **Chapters** jumps to a chapter or page. EPUBs support headings,
   embedded illustrations, local links and a return action for footnotes.
-  Complex publisher CSS and fixed layouts can look different. FB2,
-  FB2.ZIP and UTF-8 TXT use text sections.
+  The reader uses common rules for emphasis, alignment and indentation
+  from inline styles and stylesheets stored inside the book. Complex
+  publisher CSS and fixed layouts can look different.
+- FB2 and FB2.ZIP show the book description and cover before the body
+  when present. The reader preserves illustrations, titles, subtitles,
+  emphasis and verse. FB2 and UTF-8 TXT keep their existing text sections
+  so previously saved highlights still use the same character offsets.
 - **Pages** jumps within a PDF. Double-tap a PDF to zoom
   or reset it. The original PDF pages keep their own paper color.
+  A thin black line separates pages. Fast swipes prioritize pages in
+  the direction of travel. When you pause on a magnified page, a sharper
+  image loads over the existing one. On Android 12 and later, the isolated
+  PDF renderer can pass pages directly to the reader using shared memory.
+  Earlier versions and devices where sharing fails use temporary images.
 - Pinch in any format to magnify the page up to 3×. Drag sideways to pan
   and pinch back to return to the original scale. The font size, spacing,
   line breaks and page count stay the same. Use **Reading settings** to
   change typography.
-- Hold a word and drag the selection handles within a text block or PDF
-  page. [PDF selection](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page#selectContent(android.graphics.pdf.models.selection.SelectionBoundary,%20android.graphics.pdf.models.selection.SelectionBoundary))
+- Hold a word to select it. On a PDF page, keep your finger down and
+  drag across a passage. Adjust either handle to refine the selection
+  within a text block or PDF page. [PDF selection](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page#selectContent(android.graphics.pdf.models.selection.SelectionBoundary,%20android.graphics.pdf.models.selection.SelectionBoundary))
   requires Android API 35 or later and a readable text layer. **Text view**
   shows extracted paragraphs when available. Scans have no text recognition.
 - Pick a color in the floating menu to highlight a passage and save it in
-  **Quotes**. Tap a marked passage to edit its note, change a highlight
+  **Quotes**. For a custom color, tap the rainbow circle, adjust the hue
+  and shade, then tap **Use color**. Tap a marked passage to edit its note, change a highlight
   color or delete the mark. The menu also offers copy, translation,
   dictionary lookup, underlining, notes, sharing and web search.
 - **Draw** works in every supported format. Choose a color, line width and
@@ -279,7 +299,7 @@ the release artifact is unsigned. Use the offline APK only for local tests.
 | [assets/icons/](assets/icons/) | Two-tone controls and navigation icons. Each 24-unit tile in `artwork.svg` exports to a transparent 120 px PNG. `AppIcon` applies the current theme color. |
 | [assets/logos/](assets/logos/) | Original artwork and the transparent mark used inside the app. |
 | [launcher_mark.xml](android/app/src/main/res/values/launcher_mark.xml) | Scalable book and star outline shared by all six Android launcher icons. |
-| [src/onboarding/](src/onboarding/) | Welcome screen for first-time readers. |
+| [src/onboarding/](src/onboarding/) | First launch, theme and reading previews, and optional first book. |
 | [src/settings/](src/settings/) | Shared settings screen, local preferences, and launcher icon interface. |
 | [src/library/](src/library/) | Collections, bookshelves, book actions, layout preferences, and reading statistics. |
 | [src/reader/](src/reader/) | Text and PDF views, navigation, progress, and resume positions. |
@@ -305,6 +325,19 @@ After `npm ci`, run these from the project root without a connected device.
 | `npx tsc --noEmit` | TypeScript types without writing JavaScript files |
 | `npm run lint` | ESLint rules |
 | `npm test` | Jest tests |
+
+The standalone [book format checks](android/app/src/test/java/com/arroderead/BookFormatsCheck.kt)
+use small in-memory FB2, FB2.ZIP and EPUB fixtures. With the Kotlin command-line
+compiler on your path, run the following in Bash from the project root.
+
+```bash
+source_dir=android/app/src/main/java/com/arroderead
+checks=$(mktemp -d)
+kotlinc "$source_dir"/{BookEpub,BookFb2,Fb2Content,EpubStyles}.kt \
+  android/app/src/test/java/com/arroderead/BookFormatsCheck.kt \
+  -include-runtime -d "$checks/books.jar"
+java -jar "$checks/books.jar"
+```
 
 ## License
 
