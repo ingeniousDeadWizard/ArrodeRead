@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="120" viewBox="0 0 96 24" fill="#fff">
+  <g id="quotes">
+    <path opacity=".65" d="M2 12Q2 4 11 4V7Q6 7 6 11H10V19H2Z"/>
+    <path d="M13 12Q13 4 22 4V7Q17 7 17 11H21V19H13Z"/>
+  </g>
+  <g transform="translate(24 0)" id="bookmark">
+    <path fill-rule="evenodd" d="M6 2H18Q20 2 20 5V22L12 17 4 22V5Q4 2 6 2Z M6.2 4.2V18L12 14.4 17.8 18V4.2Z"/>
+  </g>
+  <g transform="translate(48 0)" id="marked">
+    <path d="M6 2H18Q20 2 20 5V22L12 17 4 22V5Q4 2 6 2Z"/>
+  </g>
+  <g transform="translate(72 0)" id="pen">
+    <path d="M3 15L15 3 21 9 9 21 2 22Z" opacity=".72"/>
+    <path d="M16 2Q18 0 20 2L22 4Q24 6 22 8L21 9 15 3Z M3 15L9 21 2 22Z"/>
+  </g>
+</svg>

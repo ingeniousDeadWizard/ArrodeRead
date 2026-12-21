@@ -35,10 +35,13 @@ export function bookmarkAt(
   count: number,
   y: number,
   viewport: number,
+  contentHeight?: number,
 ) {
   const total = pages.reduce((sum, page) => sum + page.height, 0);
   const atEnd =
-    pages[pages.length - 1].index === count - 1 && y + viewport >= total - 1;
+    pages[pages.length - 1].index === count - 1 &&
+    y + viewport >=
+      (contentHeight && contentHeight > 0 ? contentHeight : total) - 2;
   let local = Math.max(0, y);
   for (const page of pages) {
     if (local < page.height || page === pages[pages.length - 1]) {
@@ -46,9 +49,7 @@ export function bookmarkAt(
       return {
         index: page.index,
         position: `${page.index}:${offset.toFixed(6)}:flow`,
-        progress: atEnd
-          ? 1
-          : readingProgress(page.index, count, offset, page.height > viewport),
+        progress: atEnd ? 1 : readingProgress(page.index, count, offset, true),
       };
     }
     local -= page.height;

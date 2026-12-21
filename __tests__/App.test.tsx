@@ -287,6 +287,7 @@ function recentLabels() {
         node.props.accessibilityRole === 'button' &&
         typeof node.props.onPress === 'function' &&
         node.props.accessibilityLabel?.endsWith('% read'),
+      { deep: false },
     )
     .map(node => node.props.accessibilityLabel);
 }

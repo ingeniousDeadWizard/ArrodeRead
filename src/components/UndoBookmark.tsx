@@ -1,9 +1,9 @@
+import { QuickPress } from './QuickPress';
 import { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
   Easing,
-  Pressable,
   StyleSheet,
   Text,
   useAnimatedValue,
@@ -69,7 +69,7 @@ export function UndoBookmark({ theme, action }: Props) {
   const accent = { backgroundColor: theme.accent };
 
   return (
-    <Pressable
+    <QuickPress
       disabled={!action}
       pointerEvents={action ? 'auto' : 'none'}
       accessible={!!action}
@@ -126,7 +126,7 @@ export function UndoBookmark({ theme, action }: Props) {
           <View style={styles.shade} />
         </Animated.View>
       </Animated.View>
-    </Pressable>
+    </QuickPress>
   );
 }
 

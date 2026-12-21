@@ -7,6 +7,8 @@ import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 
 class ArrodeReadPackage : BaseReactPackage() {
+  override fun createViewManagers(reactContext: ReactApplicationContext) = listOf(ArrodeInkManager())
+
   override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
       when (name) {
         BookCatalogModule.NAME -> BookCatalogModule(reactContext)

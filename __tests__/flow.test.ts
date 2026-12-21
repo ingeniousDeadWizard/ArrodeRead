@@ -37,3 +37,9 @@ test('the rendered window stays bounded in either direction for a large book', (
   expect(windowPlan(large, 89, 10000, 600).load).toBe(90);
   expect(windowPlan(large.slice(30), 30, 10000, 600).load).toBe(29);
 });
+
+test('the final fling uses Android content height even if the measured rows round differently', () => {
+  expect(bookmarkAt(pages, 5, 2595, 600, 3195).progress).toBe(1);
+  expect(bookmarkAt(pages, 6, 2595, 600, 3195).progress).toBeLessThan(1);
+  expect(bookmarkAt(pages, 5, 2500, 600, 3195).progress).toBeLessThan(1);
+});

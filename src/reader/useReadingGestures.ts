@@ -63,7 +63,7 @@ export function useReadingGestures(
         tap.current = setTimeout(() => {
           tap.current = undefined;
           toggle();
-        }, 240);
+        }, 170);
     },
   };
 }

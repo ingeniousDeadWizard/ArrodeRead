@@ -1,7 +1,8 @@
+import { QuickPress } from '../components/QuickPress';
 import { AppIcon, type IconName } from '../components/AppIcon';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Theme } from '../theme/themes';
 import type { CatalogBook, CustomShelf } from '../documents/NativeBookCatalog';
 import { LibrarySheet, MenuRow } from './LibrarySheet';
@@ -55,7 +56,7 @@ export function Tool({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <QuickPress
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -65,7 +66,7 @@ export function Tool({
       ]}
     >
       <AppIcon name={icon} theme={theme} />
-    </Pressable>
+    </QuickPress>
   );
 }
 
@@ -98,7 +99,7 @@ export function DisplayMenu({
       </Text>
       <View style={styles.row}>
         {[0, 1, 2, 3, 4, 5].map(n => (
-          <Pressable
+          <QuickPress
             accessibilityRole="button"
             accessibilityLabel={n ? `${n} per row` : 'Automatic columns'}
             accessibilityState={{ selected: draft.columns === n }}
@@ -116,7 +117,7 @@ export function DisplayMenu({
             >
               {n || 'Auto'}
             </Text>
-          </Pressable>
+          </QuickPress>
         ))}
       </View>
       <MenuRow theme={theme} label="Apply" accent onPress={() => save(draft)} />
@@ -231,7 +232,7 @@ export function Statistics({
         .filter(book => book.openedAt)
         .sort((a, b) => b.openedAt! - a.openedAt!)
         .map(book => (
-          <Pressable
+          <QuickPress
             key={book.id}
             accessibilityLabel={'Reopen ' + book.title}
             accessibilityRole="button"
@@ -253,7 +254,7 @@ export function Statistics({
             <Text style={{ color: theme.accent }}>
               {Math.round((book.progress ?? 0) * 100)}%
             </Text>
-          </Pressable>
+          </QuickPress>
         ))}
     </View>
   );

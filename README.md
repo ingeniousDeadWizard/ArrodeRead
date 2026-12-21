@@ -73,11 +73,16 @@ chapters or PDF pages. Tap the page to show or hide the controls.
 Android Back or **×** saves your position and returns to the Library.
 The reader also saves periodically and when the app goes into the background.
 **Continue Reading** shows recently opened books in **Reading Now**.
-Use **⋮ → Finished** to mark a book complete. **Reading Statistics** shows
-recent books and reading time. Progress and remaining time are estimates.
+Drag the progress slider to preview a destination and release to jump.
+Use **Back to passage** to return. At the end of the book, tap **Mark as
+finished** to move it from Continue Reading to Finished. This keeps your
+position. You can also use **⋮ → Finished** in the Library. **Reading
+Statistics** shows recent books and reading time. Progress and remaining
+time are estimates.
 
 - **Reading settings** controls brightness, orientation, keeping the screen
-  awake and the optional progress bar, clock and battery indicator.
+  awake and the progress bar, clock and battery indicator. New readers
+  start with a thin progress line. Choose **Hidden** to turn it off.
   For text, adjust the typeface, size, alignment, spacing, margins and page
   colors separately from the Library. Import one TTF or OTF font up to
   16 MB. Applying a new font replaces the previous local copy.
@@ -88,15 +93,26 @@ recent books and reading time. Progress and remaining time are estimates.
 - **Go to page** jumps within a PDF. Pinch, double-tap or use the size
   controls to zoom. Android renders the pages as images. Text extraction
   requires Android API 35 or later and a PDF with a readable text layer.
+  **Text view** switches to selectable extracted paragraphs where available.
   Scanned images have no text recognition.
-- **Search in book** returns up to 100 matches. Long press a text paragraph
-  or use **Select text** to choose a passage, copy it, highlight it or add
-  a note. **Look up** shares the chosen text with a compatible app selected
-  through Android. That app may use the internet.
-- **Bookmarks and notes** saves the current spot and lets you revisit,
-  edit or delete entries. Highlights appear inline in text books. PDF
-  excerpts stay in the notes list. ArrodeRead stores these changes locally
-  and leaves original documents untouched.
+- **Annotate PDF** opens the drawing tools in page view. Choose a color,
+  line width and tool. Draw on a page, undo or redo strokes, then tap
+  **Done** to resume scrolling. Drawings are stored locally, per page.
+- **Search in book** returns up to 100 matches. Long press a word in
+  selectable text and drag the handles within its paragraph. Android's
+  floating menu offers copy, quote, translation, dictionary lookup,
+  highlighting, underlining, notes, sharing and web search. Some actions
+  appear in the overflow menu.
+- **Translate** tries Google Translate first, then another installed
+  [Android translation handler](https://developer.android.com/reference/android/content/Intent#ACTION_TRANSLATE).
+  Translation, dictionary lookup, sharing and web search send your selection
+  to an external app only when you choose that action. Those apps may
+  use the internet.
+- The bookmark icon saves or removes your place. It stays visible at a
+  bookmarked position when the controls are hidden. **Bookmarks and notes**
+  groups saved entries by type. Use **☰ → Quotes** to search saved passages
+  across Library books, add notes, share, or jump back to the source.
+  ArrodeRead keeps annotations separate from the original files.
 
 Large, damaged, encrypted or inaccessible documents may fail to open.
 If file access changes, choose the document again from All Documents.

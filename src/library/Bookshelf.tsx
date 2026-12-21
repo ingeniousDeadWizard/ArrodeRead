@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { QuickPress } from '../components/QuickPress';
+import { StyleSheet, Text, View } from 'react-native';
 import type { Theme } from '../theme/themes';
 import { BookCover } from './BookCover';
 import type { Book, Shelf } from './sampleLibrary';
@@ -35,7 +36,7 @@ export function Bookshelf({ shelf, theme, columns, onSelect }: BookshelfProps) {
       </View>
       <View style={[styles.grid, { columnGap: `${gap}%` }]}>
         {shelf.books.map(book => (
-          <Pressable
+          <QuickPress
             key={book.id}
             accessibilityRole="button"
             accessibilityLabel={`${book.title} by ${book.author}`}
@@ -59,7 +60,7 @@ export function Bookshelf({ shelf, theme, columns, onSelect }: BookshelfProps) {
             >
               {book.author}
             </Text>
-          </Pressable>
+          </QuickPress>
         ))}
       </View>
     </View>

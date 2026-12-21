@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { QuickPress } from './QuickPress';
+import { StyleSheet, Text } from 'react-native';
 import type { Theme } from '../theme/themes';
 
 type ActionButtonProps = {
@@ -17,7 +18,7 @@ export function ActionButton({
   disabled,
 }: ActionButtonProps) {
   return (
-    <Pressable
+    <QuickPress
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
@@ -36,7 +37,7 @@ export function ActionButton({
       >
         {label}
       </Text>
-    </Pressable>
+    </QuickPress>
   );
 }
 

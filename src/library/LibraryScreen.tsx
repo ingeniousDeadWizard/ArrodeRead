@@ -41,6 +41,7 @@ import {
   plain,
 } from './ShelfDesign';
 import { ordered } from './shelfOrder';
+import { Quotes } from './Quotes';
 import { useLibrary } from './useLibrary';
 
 type LibraryScreenProps = {
@@ -97,7 +98,8 @@ export function LibraryScreen({
   const arrangedShelves = ordered(library.shelves, designs.order);
   const browseShelves =
     (collection === 'shelves' || collection === 'create') && !activeShelf;
-  const showGrid = !browseShelves && collection !== 'statistics';
+  const showGrid =
+    !browseShelves && collection !== 'statistics' && collection !== 'quotes';
   const title =
     activeShelf?.name ??
     (browseShelves ? 'Bookshelves' : collectionNames[collection]);
@@ -181,6 +183,13 @@ export function LibraryScreen({
         theme={theme}
         book={reading}
         onSaved={library.updateReading}
+        onFinished={async () => {
+          await library.editBooks(
+            [{ ...reading, readingStatus: 'reading' }],
+            { readingStatus: 'finished' },
+            'Moved to Finished.',
+          );
+        }}
         close={() => setReading(undefined)}
       />
     );
@@ -306,6 +315,14 @@ export function LibraryScreen({
                   >
                     Couldn’t save settings. Changes apply for this session only.
                   </Text>
+                )}
+                {collection === 'quotes' && (
+                  <Quotes
+                    theme={theme}
+                    books={chosen}
+                    open={open}
+                    notify={notify}
+                  />
                 )}
                 {collection === 'statistics' && (
                   <Statistics books={chosen} theme={theme} open={open} />

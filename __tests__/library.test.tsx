@@ -1,5 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Image, StyleSheet, TextInput, Text } from 'react-native';
+import device, { type SelectionAction } from '../src/reader/NativeReaderDevice';
 import App from '../App';
 import { AppIcon } from '../src/components/AppIcon';
 import { themes } from '../src/theme/themes';
@@ -9,10 +10,28 @@ jest.mock(
   'react-native-safe-area-context',
   () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
 );
+const mockReader: Record<string, string> = {};
+let mockSelect: (event: SelectionAction) => Promise<void>;
+jest.mock('../src/reader/NativeReaderDevice', () => ({
+  onSelection: (listener: typeof mockSelect) => {
+    mockSelect = listener;
+    return { remove: jest.fn() };
+  },
+  display: async () => undefined,
+  bindSelection: jest.fn(),
+  translate: jest.fn(),
+}));
+jest.mock('../src/reader/ArrodeInkNativeComponent', () => ({
+  __esModule: true,
+  default: 'MockInk',
+}));
 jest.mock('@react-native-async-storage/async-storage', () => ({
-  createAsyncStorage: () => ({
-    getMany: async () => ({ themeId: 'mono' }),
-    setMany: async () => undefined,
+  createAsyncStorage: (name: string) => ({
+    getMany: async () =>
+      name === 'reader' ? { ...mockReader } : { themeId: 'mono' },
+    setMany: async (values: Record<string, string>) => {
+      if (name === 'reader') Object.assign(mockReader, values);
+    },
   }),
 }));
 jest.mock('../src/documents/NativeBookCatalog', () => ({
@@ -68,6 +87,7 @@ function shows(label: string) {
 }
 beforeEach(async () => {
   jest.clearAllMocks();
+  for (const key of Object.keys(mockReader)) delete mockReader[key];
   native.saveReading.mockResolvedValue(undefined);
   native.readText.mockImplementation(async (_, i) => 'chapter ' + i);
   native.documents.mockResolvedValue([north, south]);
@@ -438,10 +458,139 @@ test('custom shelf display and ordering are independent of Library', async () =>
           node.props.accessibilityRole === 'button' &&
           typeof node.props.onPress === 'function' &&
           node.props.accessibilityLabel?.startsWith('Open '),
+        { deep: false },
       )
       .map(n => n.props.accessibilityLabel);
   expect(titles()).toEqual(['Open South', 'Open North']);
   await press('Back to Bookshelves', 'Open menu', 'Library');
   expect(titles().slice(-2)).toEqual(['Open North', 'Open South']);
+  expect(native.updateBooks).not.toHaveBeenCalled();
+});
+
+test('a last-page fling offers completion, and only a deliberate tap moves the book to Finished', async () => {
+  native.readSection.mockResolvedValue({ count: 1, text: 'Last page' });
+  await press('Open North');
+  await layout('reading-flow', 600);
+  await layout('reading-block-0', 2000);
+  await scrollReader(1380);
+  expect(() => button('Mark as finished')).toThrow();
+  await act(async () =>
+    app.root.findByProps({ testID: 'reading-flow' }).props.onMomentumScrollEnd({
+      nativeEvent: {
+        contentOffset: { y: 1396 },
+        contentSize: { height: 1996 },
+        layoutMeasurement: { height: 600 },
+      },
+    }),
+  );
+  expect(native.updateBooks).not.toHaveBeenCalled();
+  await press('Mark as finished');
+  expect(native.saveReading).toHaveBeenLastCalledWith(
+    '1',
+    expect.any(String),
+    1,
+    expect.any(Number),
+  );
+  expect(native.updateBooks).toHaveBeenCalledWith([
+    expect.objectContaining({ id: '1', readingStatus: 'finished' }),
+  ]);
+  expect(() => button('Resume North')).toThrow();
+  await press('Open menu', 'Finished');
+  expect(button('Open North')).toBeDefined();
+});
+
+test('corner bookmark stays subtle in reading mode, supports removal and Undo', async () => {
+  await press('Open North');
+  expect(() => button('Add bookmark')).toThrow();
+  await reveal();
+  await press('Add bookmark');
+  await reveal();
+  expect(() => button('Close reader')).toThrow();
+  await press('Remove bookmark');
+  expect(JSON.parse(mockReader['marks-1'])).toHaveLength(0);
+  await press('Undo');
+  expect(JSON.parse(mockReader['marks-1'])[0].kind).toBe('bookmark');
+});
+
+test('inline selection saves quotes separately, and sends only explicit translate requests', async () => {
+  await press('Open North');
+  const selection = {
+    bookId: '1',
+    index: 0,
+    start: 0,
+    text: 'chapter',
+    action: 'Quote',
+  };
+  await act(async () => mockSelect(selection));
+  expect(device!.translate).not.toHaveBeenCalled();
+  expect(JSON.parse(mockReader['marks-1'])[0]).toMatchObject({
+    kind: 'quote',
+    quote: 'chapter',
+  });
+  await act(async () => mockSelect({ ...selection, action: 'Translate' }));
+  expect(device!.translate).toHaveBeenCalledWith('chapter');
+  expect(() => button('Save bookmark')).toThrow();
+  await reveal();
+  await press('Close reader', 'Open menu', 'Quotes');
+  expect(shows('chapter')).toBe(true);
+  await press('Quote options for North', 'Remove quote', 'Undo');
+  await press('Open quote in North');
+  expect(native.readSection).toHaveBeenLastCalledWith('1', 0);
+});
+
+test('dragging the slider previews before a single jump and supports returning', async () => {
+  await press('Open North');
+  await reveal();
+  const rail = app.root.findByProps({ testID: 'reader-seek' });
+  const event = { nativeEvent: { locationX: 90, layout: { width: 100 } } };
+  await act(async () => {
+    rail.props.onLayout(event);
+    rail.props.onResponderMove(event);
+  });
+  expect(native.readSection).toHaveBeenCalledTimes(1);
+  await act(async () => rail.props.onResponderRelease(event));
+  expect(native.readSection).toHaveBeenLastCalledWith('1', 2);
+  await reveal();
+  await press('Back to passage');
+  expect(native.readSection).toHaveBeenLastCalledWith('1', 0);
+});
+
+test('quick taps release the cover tint even while Pressable is still pressed', async () => {
+  const pressable = button('Open North').find(
+    node =>
+      typeof node.props.style === 'function' &&
+      typeof node.props.onTouchStart === 'function',
+  );
+  const opacity = () =>
+    StyleSheet.flatten(pressable.props.style({ pressed: true })).opacity;
+  await act(async () => pressable.props.onTouchStart({}));
+  expect(opacity()).toBeLessThan(1);
+  await act(async () => pressable.props.onTouchEnd({}));
+  expect(opacity()).toBeUndefined();
+  await act(async () => pressable.props.onTouchStart({}));
+  await act(async () => pressable.props.onTouchCancel({}));
+  expect(opacity()).toBeUndefined();
+});
+
+test('page drawings survive undo, redo and reopening a PDF without changing the source', async () => {
+  native.readSection.mockResolvedValue({
+    count: 1,
+    imageUri: 'file:///page.jpg',
+    aspectRatio: 0.7,
+  });
+  await press('Open South');
+  await reveal(true);
+  await press('Annotate PDF', 'Arrow');
+  const layer = () =>
+    app.root.find(n => typeof n.props.onStroke === 'function');
+  expect(layer().props.tool).toBe('Arrow');
+  const stroke = '["Arrow","#FF973B",3,100,200,900,1000]';
+  await act(async () => layer().props.onStroke({ nativeEvent: { stroke } }));
+  expect(JSON.parse(mockReader['ink-2-0'])).toEqual([stroke]);
+  await press('Undo');
+  expect(layer().props.paths).toBe('[]');
+  await press('Redo', 'Done', 'Close reader', 'Open South');
+  expect(layer().props.paths).toBe('[' + stroke + ']');
+  expect(layer().props.tool).toBe('');
   expect(native.updateBooks).not.toHaveBeenCalled();
 });

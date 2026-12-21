@@ -1,5 +1,7 @@
+import { displayPercent } from '../reader/location';
+import { QuickPress } from '../components/QuickPress';
 import { AppIcon } from '../components/AppIcon';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import type { CatalogBook } from '../documents/NativeBookCatalog';
 import type { Theme } from '../theme/themes';
 
@@ -35,7 +37,7 @@ export function SelectedBooks({
         return (
           <View key={book.id} style={[styles.column, { width: `${width}%` }]}>
             <View style={[styles.artwork, { backgroundColor: theme.surface }]}>
-              <Pressable
+              <QuickPress
                 accessibilityRole="button"
                 accessibilityLabel={`${selecting ? 'Select' : 'Open'} ${
                   book.title
@@ -77,9 +79,9 @@ export function SelectedBooks({
                     )}
                   </View>
                 )}
-              </Pressable>
+              </QuickPress>
               {!selecting && (
-                <Pressable
+                <QuickPress
                   accessibilityRole="button"
                   accessibilityLabel={`Options for ${book.title}`}
                   accessibilityHint="View book details and actions"
@@ -94,7 +96,7 @@ export function SelectedBooks({
                       <View style={styles.dot} />
                     </View>
                   )}
-                </Pressable>
+                </QuickPress>
               )}
             </View>
             {progress > 0 && (
@@ -106,7 +108,7 @@ export function SelectedBooks({
                 accessibilityValue={{
                   min: 0,
                   max: 100,
-                  now: Math.round(progress * 100),
+                  now: displayPercent(progress),
                 }}
               >
                 <View

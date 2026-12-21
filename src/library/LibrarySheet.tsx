@@ -1,13 +1,7 @@
+import { QuickPress } from '../components/QuickPress';
 import { AppIcon, type IconName } from '../components/AppIcon';
 import type { ReactNode } from 'react';
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Theme } from '../theme/themes';
 
 type SheetProps = {
@@ -30,7 +24,7 @@ export function LibrarySheet({
   return (
     <Modal transparent animationType="fade" onRequestClose={close}>
       <View style={styles.overlay}>
-        <Pressable
+        <QuickPress
           accessible={false}
           style={StyleSheet.absoluteFill}
           onPress={close}
@@ -79,7 +73,7 @@ export function MenuRow({
   disabled,
 }: RowProps) {
   return (
-    <Pressable
+    <QuickPress
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
@@ -102,7 +96,7 @@ export function MenuRow({
         {label}
       </Text>
       {selected && <AppIcon name="check" theme={theme} size={20} />}
-    </Pressable>
+    </QuickPress>
   );
 }
 const styles = StyleSheet.create({

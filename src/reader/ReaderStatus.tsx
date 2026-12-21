@@ -56,16 +56,19 @@ export function ReaderStatus({
           {labels.join('  ·  ')}
         </Text>
       )}
-      <View
-        style={[
-          styles.bar,
-          { backgroundColor: theme.accent, width: `${progress * 100}%` },
-        ]}
-      />
+      <View style={[styles.rail, { backgroundColor: theme.surface }]}>
+        <View
+          style={[
+            styles.bar,
+            { backgroundColor: theme.accent, width: `${progress * 100}%` },
+          ]}
+        />
+      </View>
     </View>
   );
 }
 const styles = StyleSheet.create({
   details: { fontSize: 12, textAlign: 'center', paddingVertical: 4 },
-  bar: { height: 2 },
+  rail: { height: 3 },
+  bar: { height: 3 },
 });

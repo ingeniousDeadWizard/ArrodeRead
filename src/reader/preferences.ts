@@ -1,5 +1,12 @@
-import { createAsyncStorage } from '@react-native-async-storage/async-storage';
-import { useEffect, useState } from 'react';
+import {
+  decodeMarks,
+  markKey,
+  readerStorage as storage,
+  writeMarks,
+  type Mark,
+} from './marks';
+export type { Mark } from './marks';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import type { Theme } from '../theme/themes';
 import device from './NativeReaderDevice';
 
@@ -33,7 +40,7 @@ export const defaults: ReaderPreferences = {
   ink: '#302519',
   brightness: -1,
   orientation: 'auto',
-  status: 'Hidden',
+  status: 'Progress',
   clock: true,
   battery: true,
   remaining: true,
@@ -124,40 +131,25 @@ export function parseReaderSettings(raw?: string | null) {
   return result;
 }
 
-export type Mark = {
-  id: string;
-  position: string;
-  note: string;
-  quote: string;
-  color: string;
-  start: number;
-};
-const storage = createAsyncStorage('reader');
 export function useReaderPreferences(id: string) {
   const [settings, setSettings] = useState(defaults);
   const [font, setFont] = useState<string>();
   const [marks, setMarks] = useState<Mark[]>([]);
   const [ready, setReady] = useState(false);
   const [warning, setWarning] = useState('');
-  const key = 'marks-' + id;
+  const key = markKey(id);
+  const writable = useRef(false);
+  const writing = useRef(false);
   useEffect(() => {
     let active = true;
     async function load() {
       try {
         const saved = await storage.getMany(['preferences', key]);
         const prefs = parseReaderSettings(saved.preferences);
-        const records: Mark[] = JSON.parse(saved[key] || '[]');
+        const records = decodeMarks(saved[key]);
         if (!active) return;
-        if (Array.isArray(records))
-          setMarks(
-            records.filter(
-              m =>
-                m &&
-                typeof m.position === 'string' &&
-                typeof m.quote === 'string' &&
-                typeof m.note === 'string',
-            ),
-          );
+        writable.current = true;
+        setMarks(records);
         setSettings(prefs);
         if (prefs.font === 'custom' && device) {
           const family = await device.font('');
@@ -180,16 +172,26 @@ export function useReaderPreferences(id: string) {
       .setMany({ preferences: JSON.stringify(next) })
       .catch(() => setWarning('Settings changed for this session only.'));
   }
-  async function saveMarks(next: Mark[]) {
-    try {
-      await storage.setMany({ [key]: JSON.stringify(next) });
-      setMarks(next);
-      return true;
-    } catch {
-      setWarning('Couldn’t save the bookmark or note.');
-      return false;
-    }
-  }
+  const saveMarks = useCallback(
+    async (next: Mark[]) => {
+      if (!writable.current || writing.current) {
+        setWarning('Annotations unavailable. Reopen this book and try again.');
+        return false;
+      }
+      writing.current = true;
+      try {
+        await writeMarks(id, next);
+        setMarks(next);
+        return true;
+      } catch {
+        setWarning('Couldn’t save the bookmark or note.');
+        return false;
+      } finally {
+        writing.current = false;
+      }
+    },
+    [id],
+  );
   return {
     settings,
     update,

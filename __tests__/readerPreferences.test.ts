@@ -1,3 +1,5 @@
+import { createMark, decodeMarks, atBookmark } from '../src/reader/marks';
+import { displayPercent, seekPosition } from '../src/reader/location';
 import {
   defaults,
   parseReaderSettings,
@@ -80,4 +82,36 @@ test('filtering and sorting 5000 library entries respects shelf boundaries', () 
   expect(result).toHaveLength(2500);
   expect(result[0].id).toBe('4998');
   expect(result[2499].id).toBe('0');
+});
+
+test('bookmark, quote, highlight and note remain distinct across restarts', () => {
+  const bookmark = createMark('bookmark', '2:0.4:flow:11');
+  const passage = { index: 2, start: 11, text: 'example' };
+  const quote = createMark('quote', '', passage);
+  const saved = [
+    bookmark,
+    quote,
+    createMark('highlight', '', passage),
+    createMark('note', '', passage),
+  ];
+  expect(decodeMarks(JSON.stringify(saved))).toEqual(saved);
+  expect(atBookmark(bookmark, '2:0.49:flow:11', false)).toBe(true);
+  expect(atBookmark(bookmark, '2:0.49:flow:121', false)).toBe(false);
+  expect(atBookmark(bookmark, '2:0.99:flow', true)).toBe(true);
+  expect(atBookmark(quote, '2:0.49:flow:11', false)).toBe(false);
+  const legacy = decodeMarks(
+    JSON.stringify([{ ...quote, kind: undefined, color: '#99DEC2' }]),
+  );
+  expect(legacy[0]).toMatchObject({
+    kind: 'quote',
+    color: '#99DEC2',
+    quote: 'example',
+  });
+});
+test('seeking and rounding reserve 100 percent for the actual end', () => {
+  expect(displayPercent(0.99999)).toBe(99);
+  expect(displayPercent(1)).toBe(100);
+  expect(seekPosition(1, 300)).toBe('299:1.000000:flow');
+  expect(seekPosition(0.75, 10)).toBe('7:0.500000:flow');
+  expect(seekPosition(-1, 10)).toBe('0:0.000000:flow');
 });

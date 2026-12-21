@@ -1,4 +1,6 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { displayPercent } from '../reader/location';
+import { QuickPress } from '../components/QuickPress';
+import { StyleSheet, Text, View } from 'react-native';
 import type { CatalogBook } from '../documents/NativeBookCatalog';
 import type { ReadingLayout } from '../settings/preferences';
 import type { Theme } from '../theme/themes';
@@ -31,9 +33,7 @@ function Progress({ theme, value }: { theme: Theme; value: number }) {
 
 // The catalog stores a fraction. Sample books already use whole percentages.
 function percent(book: Book | CatalogBook) {
-  return 'cover' in book
-    ? book.progress
-    : Math.round((book.progress ?? 0) * 100);
+  return 'cover' in book ? book.progress : displayPercent(book.progress ?? 0);
 }
 
 export function ContinueReading<T extends Book | CatalogBook>({
@@ -56,7 +56,7 @@ export function ContinueReading<T extends Book | CatalogBook>({
         Continue Reading
       </Text>
       {layout === 'focus' ? (
-        <Pressable
+        <QuickPress
           accessibilityRole="button"
           accessibilityLabel={`Resume ${first.title}`}
           accessibilityValue={{ text: `${percent(first)}% read` }}
@@ -87,11 +87,11 @@ export function ContinueReading<T extends Book | CatalogBook>({
             )}
             <Progress theme={theme} value={percent(first)} />
           </View>
-        </Pressable>
+        </QuickPress>
       ) : (
         <View style={styles.row}>
           {books.slice(0, 3).map(book => (
-            <Pressable
+            <QuickPress
               key={book.id}
               accessibilityRole="button"
               accessibilityLabel={
@@ -108,7 +108,7 @@ export function ContinueReading<T extends Book | CatalogBook>({
             >
               <BookCover book={book} theme={theme} />
               <Progress theme={theme} value={percent(book)} />
-            </Pressable>
+            </QuickPress>
           ))}
         </View>
       )}

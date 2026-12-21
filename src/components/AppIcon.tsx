@@ -3,6 +3,10 @@ import type { Theme } from '../theme/themes';
 
 // Metro needs static paths. The shades are encoded in each image's opacity.
 const artwork = {
+  quotes: require('../../assets/icons/quotes.png'),
+  bookmark: require('../../assets/icons/bookmark.png'),
+  marked: require('../../assets/icons/marked.png'),
+  pen: require('../../assets/icons/pen.png'),
   library: require('../../assets/icons/library.png'),
   documents: require('../../assets/icons/documents.png'),
   reading: require('../../assets/icons/reading.png'),

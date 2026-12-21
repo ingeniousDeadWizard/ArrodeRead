@@ -1,3 +1,4 @@
+import { QuickPress } from './QuickPress';
 import { AppIcon } from './AppIcon';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -8,7 +9,6 @@ import {
   type GestureResponderEvent,
   Keyboard,
   Image,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -99,7 +99,7 @@ export function SidebarLayout({
   }, [open, navigation]);
 
   const menuButton = (
-    <Pressable
+    <QuickPress
       accessibilityRole="button"
       accessibilityLabel="Open menu"
       accessibilityState={{ expanded: open }}
@@ -110,7 +110,7 @@ export function SidebarLayout({
       style={styles.menu}
     >
       <AppIcon name="menu" theme={navigation.theme} size={28} />
-    </Pressable>
+    </QuickPress>
   );
 
   return (
@@ -157,7 +157,7 @@ function Sidebar(props: Navigation & { onClose: () => void }) {
     groups.push(
       ['reading', 'favorites', 'later', 'finished'],
       ['shelves', 'create'],
-      ['statistics', 'settings'],
+      ['quotes', 'statistics', 'settings'],
     );
   } else {
     groups.push(['settings']);
@@ -267,7 +267,7 @@ function Sidebar(props: Navigation & { onClose: () => void }) {
                     ? 'documents'
                     : props.collection ?? 'library');
                 return (
-                  <Pressable
+                  <QuickPress
                     key={key}
                     accessibilityRole="button"
                     accessibilityLabel={label}
@@ -302,14 +302,14 @@ function Sidebar(props: Navigation & { onClose: () => void }) {
                     >
                       {label}
                     </Text>
-                  </Pressable>
+                  </QuickPress>
                 );
               })}
             </View>
           ))}
         </ScrollView>
       </Animated.View>
-      <Pressable
+      <QuickPress
         accessibilityRole="button"
         accessibilityLabel="Close menu"
         onPress={close}

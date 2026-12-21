@@ -1,5 +1,9 @@
 package com.arroderead
 
+import android.content.ActivityNotFoundException
+import android.widget.TextView
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.uimanager.UIManagerHelper
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -19,6 +23,54 @@ import java.util.concurrent.Executors
 
 class ReaderDeviceModule(private val app: ReactApplicationContext) : NativeReaderDeviceSpec(app) {
   private val fonts = Executors.newSingleThreadExecutor()
+
+  override fun bindSelection(tag: Double, bookId: String, index: Double, start: Double) {
+    app.runOnUiQueueThread {
+      // A chapter can leave the scrolling window before this UI task runs.
+      val id = tag.toInt()
+      val text = runCatching {
+        UIManagerHelper.getUIManagerForReactTag(app, id)?.resolveView(id) as? TextView
+      }.getOrNull() ?: return@runOnUiQueueThread
+      text.customSelectionActionModeCallback = ReaderSelection(text) { action, offset, value ->
+        if (text.id == id && app.hasActiveReactInstance()) {
+          emitOnSelection(Arguments.createMap().apply {
+            putString("bookId", bookId)
+            putDouble("index", index)
+            putDouble("start", start + offset)
+            putString("text", value)
+            putString("action", action)
+          })
+        }
+      }
+    }
+  }
+
+  override fun translate(text: String, promise: Promise) {
+    val google = "com.google.android.apps.translate"
+    val selected = text.take(16000)
+    val process = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+      type = "text/plain"
+      putExtra(Intent.EXTRA_PROCESS_TEXT, selected)
+      putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+      setPackage(google)
+    }
+    val translate = Intent("android.intent.action.TRANSLATE").putExtra(Intent.EXTRA_TEXT, selected)
+    try {
+      val activity = checkNotNull(app.currentActivity)
+      for (intent in listOf(process, Intent(translate).setPackage(google), translate)) {
+        try {
+          activity.startActivity(intent)
+          promise.resolve(null)
+          return
+        } catch (_: ActivityNotFoundException) {
+          // Try another installed translation handler.
+        }
+      }
+      promise.reject("TRANSLATE", "No translator available")
+    } catch (error: Exception) {
+      promise.reject("TRANSLATE", error)
+    }
+  }
 
   override fun display(active: Boolean, immersive: Boolean, keepAwake: Boolean,
       brightness: Double, orientation: String, promise: Promise) {

@@ -1,9 +1,9 @@
+import { QuickPress } from '../components/QuickPress';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
   PanResponder,
-  Pressable,
   StyleSheet,
   Text,
   useAnimatedValue,
@@ -216,7 +216,7 @@ export const DocumentRow = memo(function DocumentRowContent({
             </Text>
           )}
         </View>
-        <Pressable
+        <QuickPress
           accessibilityRole="button"
           accessibilityLabel={
             book.inLibrary
@@ -250,7 +250,7 @@ export const DocumentRow = memo(function DocumentRowContent({
               </View>
             )}
           </Animated.View>
-        </Pressable>
+        </QuickPress>
       </Animated.View>
     </View>
   );

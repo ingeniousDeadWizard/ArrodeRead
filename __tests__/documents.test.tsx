@@ -120,6 +120,7 @@ function libraryTitles() {
       node =>
         node.props.accessibilityRole === 'button' &&
         typeof node.props.onPress === 'function',
+      { deep: false },
     )
     .map(node => node.props.accessibilityLabel as string | undefined)
     .filter((label): label is string => !!label?.startsWith('Options for '))

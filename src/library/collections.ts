@@ -12,6 +12,7 @@ export const collectionNames = {
   finished: 'Finished',
   shelves: 'Bookshelves',
   create: 'Create Bookshelf',
+  quotes: 'Quotes',
   statistics: 'Reading Statistics',
 };
 export type Collection = keyof typeof collectionNames;

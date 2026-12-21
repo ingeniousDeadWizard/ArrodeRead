@@ -1,10 +1,18 @@
 import { memo, useMemo, useRef, useEffect } from 'react';
-import { Image, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import {
+  findNodeHandle,
+  Image,
+  StyleSheet,
+  Text,
+  View,
+  type TextStyle,
+} from 'react-native';
 import type { BookSection, BookSpan } from '../documents/NativeBookCatalog';
 import type { Theme } from '../theme/themes';
 import type { ReaderPreferences, Mark } from './preferences';
 import { location } from './location';
-import { textRuns, type Line, type Passage } from './passages';
+import device from './NativeReaderDevice';
+import { textRuns, type Line } from './passages';
 
 type Props = {
   section: BookSection;
@@ -17,7 +25,7 @@ type Props = {
   lines: Map<number, Line[]>;
   onMeasured: () => void;
   link: (target: string) => void;
-  annotate: (passage: Passage) => void;
+  bookId: string;
 };
 
 export const BookText = memo(function TextSection({
@@ -31,7 +39,7 @@ export const BookText = memo(function TextSection({
   lines,
   onMeasured,
   link,
-  annotate,
+  bookId,
 }: Props) {
   const text = section.text ?? '';
   const blocks = useMemo(() => {
@@ -39,12 +47,12 @@ export const BookText = memo(function TextSection({
     for (const mark of marks) {
       if (
         mark.quote &&
-        mark.color &&
+        (mark.color || mark.kind === 'underline') &&
         location(mark.position).index === index &&
         text.startsWith(mark.quote, mark.start)
       ) {
         spans.push({
-          kind: 'highlight',
+          kind: mark.kind === 'underline' ? 'underline' : 'highlight',
           start: mark.start,
           end: mark.start + mark.quote.length,
           value: mark.color,
@@ -87,7 +95,7 @@ export const BookText = memo(function TextSection({
   }
   return (
     <View style={[styles.section, { paddingHorizontal: p.margin }]}>
-      {blocks.map(({ start, end, runs }) => {
+      {blocks.map(({ start, runs }) => {
         const image = runs
           .find(r => r.styles.some(s => s.kind === 'image'))
           ?.styles.find(s => s.kind === 'image');
@@ -102,7 +110,7 @@ export const BookText = memo(function TextSection({
           textAlign: tags.some(s => s.kind === 'center') ? 'center' : p.align,
           fontWeight: heading ? 'bold' : 'normal',
         };
-        const passage = { index, start, text: text.slice(start, end) };
+
         return (
           <View
             key={start}
@@ -125,7 +133,12 @@ export const BookText = memo(function TextSection({
               <Text
                 style={style}
                 selectable
-                onLongPress={() => annotate(passage)}
+                selectionColor={theme.accent + '66'}
+                onLayout={event => {
+                  const tag = findNodeHandle(event.currentTarget);
+                  if (tag != null)
+                    device?.bindSelection?.(tag, bookId, index, start);
+                }}
                 onTextLayout={e => {
                   let cursor = start;
                   record(start, {
