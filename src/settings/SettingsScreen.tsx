@@ -11,10 +11,12 @@ import {
 import { ActionButton } from '../components/ActionButton';
 import { ArrodeReadLogo } from '../components/ArrodeReadLogo';
 import { Screen } from '../components/Screen';
+import { QuickTourButton } from '../onboarding/QuickTour';
 import { ThemePicker } from '../theme/ThemePicker';
 import catalog from '../documents/NativeBookCatalog';
 import { defaultDiscovery, formats } from '../documents/formats';
 import type { Preferences, ReadingLayout } from './preferences';
+import { ReadingLayoutPicker } from './ReadingLayoutPicker';
 import launcherIcon from './NativeLauncherIcon';
 
 type SettingsScreenProps = {
@@ -64,12 +66,15 @@ export function SettingsScreen({
 
   return (
     <Screen theme={preview}>
-      <Text
-        accessibilityRole="header"
-        style={[styles.title, { color: preview.text }]}
-      >
-        Settings
-      </Text>
+      <View style={styles.heading}>
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, { color: preview.text }]}
+        >
+          Settings
+        </Text>
+        <QuickTourButton theme={preview} disabled={saving} />
+      </View>
       <View style={styles.picker}>
         <ArrodeReadLogo theme={preview} />
         <ThemePicker theme={preview} onSelect={setPreview} disabled={saving} />
@@ -88,48 +93,13 @@ export function SettingsScreen({
             />
           </View>
         )}
-        <View style={styles.caption}>
-          <AppIcon name="reading" theme={preview} size={20} />
-          <Text style={[styles.captionText, { color: preview.text }]}>
-            Continue Reading
-          </Text>
-        </View>
-        <View
-          style={styles.choices}
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Continue Reading"
-        >
-          {(['focus', 'recent'] as const).map(option => {
-            const selected = layout === option;
-            const label = option === 'focus' ? 'One book' : 'Three books';
-            return (
-              <Pressable
-                key={option}
-                accessibilityRole="radio"
-                accessibilityLabel={label}
-                accessibilityState={{ checked: selected, disabled: saving }}
-                disabled={saving}
-                onPress={() => setLayout(option)}
-                style={[
-                  styles.choice,
-                  {
-                    backgroundColor: selected
-                      ? preview.accent
-                      : preview.surface,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.label,
-                    { color: selected ? preview.background : preview.text },
-                  ]}
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={styles.layoutPicker}>
+          <ReadingLayoutPicker
+            theme={preview}
+            layout={layout}
+            onSelect={setLayout}
+            disabled={saving}
+          />
         </View>
         {showDiscovery && (
           <>
@@ -188,8 +158,7 @@ export function SettingsScreen({
               })}
             </View>
             <Text style={[styles.hint, { color: preview.text }]}>
-              Applies the next time you open All Documents. Your Library stays
-              unchanged.
+              Applies on the next scan. Only books you add appear in Library.
             </Text>
           </>
         )}
@@ -214,6 +183,13 @@ export function SettingsScreen({
 }
 
 const styles = StyleSheet.create({
+  heading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    columnGap: 12,
+  },
   title: { fontSize: 30, fontWeight: 'bold' },
   picker: {
     flex: 1,
@@ -238,14 +214,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   iconLabel: { flex: 1, fontSize: 16 },
-  choices: { flexDirection: 'row', width: '100%', maxWidth: 288, gap: 8 },
-  choice: {
-    flex: 1,
-    justifyContent: 'center',
-    minHeight: 48,
-    borderRadius: 12,
-    padding: 8,
-  },
+  layoutPicker: { marginTop: 24, width: '100%', alignItems: 'center' },
   label: { textAlign: 'center', fontSize: 15, fontWeight: '600' },
   actions: { gap: 12 },
   formats: {

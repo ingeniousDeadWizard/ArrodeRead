@@ -19,12 +19,13 @@ import { Tool } from './LibraryTools';
 type Entry = { book: CatalogBook; mark: Mark };
 type Props = {
   books: CatalogBook[];
+  refreshKey: number;
   theme: Theme;
   open: (book: CatalogBook) => void;
   notify: ReturnType<typeof useNotice>['notify'];
 };
 
-export function Quotes({ books, theme, open, notify }: Props) {
+export function Quotes({ books, refreshKey, theme, open, notify }: Props) {
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(30);
   const [state, setState] = useState('Loading quotes…');
@@ -32,7 +33,7 @@ export function Quotes({ books, theme, open, notify }: Props) {
   const [editing, setEditing] = useState(false);
   const [revision, setRevision] = useState(0);
   const ids = JSON.stringify(books.map(b => b.id));
-  // Reload only when membership changes, not for each cover update.
+  // Re-read on an explicit refresh even if Library membership is unchanged.
   const [stored, setStored] = useState<Record<string, Mark[]>>({});
   useEffect(() => {
     let active = true;
@@ -64,7 +65,7 @@ export function Quotes({ books, theme, open, notify }: Props) {
     return () => {
       active = false;
     };
-  }, [ids, revision]);
+  }, [ids, revision, refreshKey]);
   const filter = query.trim().toLowerCase();
   const quotes = books
     .flatMap(book => (stored[book.id] ?? []).map(mark => ({ book, mark })))

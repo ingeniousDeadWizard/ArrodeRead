@@ -1,8 +1,10 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
+  Alert,
   FlatList,
   Image,
   Platform,
+  RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -24,6 +26,10 @@ jest.mock(
   () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
 );
 const mockReader: Record<string, string> = {};
+const mockStatistics: Record<string, string> = {};
+const mockSaveStatistics = jest.fn(async (values: Record<string, string>) => {
+  Object.assign(mockStatistics, values);
+});
 let mockViewport = false;
 jest.mock('../src/reader/viewport', () => ({
   get NativeViewport() {
@@ -52,14 +58,20 @@ jest.mock('../src/reader/ArrodePdfImageNativeComponent', () => ({
 jest.mock('@react-native-async-storage/async-storage', () => ({
   createAsyncStorage: (name: string) => ({
     getMany: async () =>
-      name === 'reader' ? { ...mockReader } : { themeId: 'mono' },
+      name === 'reader'
+        ? { ...mockReader }
+        : name === 'reading_statistics'
+        ? { ...mockStatistics }
+        : { themeId: 'mono' },
     setMany: async (values: Record<string, string>) => {
       if (name === 'reader') Object.assign(mockReader, values);
+      if (name === 'reading_statistics') await mockSaveStatistics(values);
     },
   }),
 }));
 jest.mock('../src/documents/NativeBookCatalog', () => ({
   documents: jest.fn(),
+  scanFormats: jest.fn(),
   access: jest.fn(),
   setInLibrary: jest.fn(),
   shelves: jest.fn(),
@@ -116,11 +128,13 @@ function shows(label: string) {
 beforeEach(async () => {
   jest.clearAllMocks();
   for (const key of Object.keys(mockReader)) delete mockReader[key];
+  delete mockStatistics.period;
   native.saveReading.mockResolvedValue(undefined);
   native.readPdfDetail.mockResolvedValue('file:///detail.jpg');
   native.readText.mockImplementation(async (_, i) => 'chapter ' + i);
   native.documents.mockResolvedValue([north, south]);
   native.access.mockResolvedValue('manual');
+  native.scanFormats.mockResolvedValue(undefined);
   native.shelves.mockResolvedValue([]);
   native.saveShelf.mockResolvedValue(2);
   native.readSection.mockImplementation(async (_, i) => ({
@@ -134,6 +148,187 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => app.unmount());
+  jest.restoreAllMocks();
+});
+
+function refresher() {
+  const control = app.root.findByType(FlatList).props.refreshControl;
+  expect(control.type).toBe(RefreshControl);
+  return control.props;
+}
+
+async function pull() {
+  await act(async () => {
+    await refresher().onRefresh();
+  });
+}
+
+test('a pull rescans selected formats once without replacing the search or adding discovered books', async () => {
+  expect(native.scanFormats).not.toHaveBeenCalled();
+  await press('Open menu', 'Settings');
+  await act(async () =>
+    app.root
+      .findByProps({ accessibilityRole: 'checkbox', accessibilityLabel: 'TXT' })
+      .props.onPress(),
+  );
+  await press('Save changes', 'Search Library');
+  type('North');
+  native.access.mockResolvedValueOnce('granted');
+  let finish!: () => void;
+  native.scanFormats.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  native.documents.mockResolvedValueOnce([
+    { ...north, title: 'North revised' },
+    { ...south, title: 'North of the river', inLibrary: false },
+    { ...south, id: '3' },
+  ]);
+  await act(async () => {
+    refresher().onRefresh();
+    refresher().onRefresh();
+  });
+  expect(refresher().refreshing).toBe(true);
+  expect(button('Open North')).toBeDefined();
+  expect(native.scanFormats).toHaveBeenCalledTimes(1);
+  expect(native.scanFormats).toHaveBeenCalledWith(
+    expect.arrayContaining(['TXT', 'PDF']),
+  );
+  await act(async () => finish());
+  expect(refresher().refreshing).toBe(false);
+  expect(native.documents).toHaveBeenLastCalledWith(false);
+  expect(app.root.findByType(TextInput).props.value).toBe('North');
+  expect(button('Open North revised')).toBeDefined();
+  expect(() => button('Open North of the river')).toThrow();
+  expect(() => button('Open South')).toThrow();
+  expect(native.setInLibrary).not.toHaveBeenCalled();
+});
+
+test('all collections and individual shelves reload without a permission request in manual mode', async () => {
+  native.shelves.mockResolvedValue([
+    { id: 2, name: 'Weekend', bookIds: ['1'] },
+  ]);
+  for (const section of [
+    'Favorites',
+    'Reading Now',
+    'To Read',
+    'Finished',
+    'Quotes',
+    'Reading Statistics',
+    'Bookshelves',
+  ]) {
+    await press('Open menu', section);
+    native.documents.mockClear();
+    expect(refresher().enabled).toBe(true);
+    await pull();
+    expect(native.documents).toHaveBeenCalledWith(false);
+    expect(shows(section)).toBe(true);
+  }
+  await press('Weekend');
+  expect(button('Open North')).toBeDefined();
+  native.shelves.mockResolvedValueOnce([
+    { id: 2, name: 'Weekend', bookIds: ['2'] },
+  ]);
+  await pull();
+  expect(button('Open South')).toBeDefined();
+  expect(() => button('Open North')).toThrow();
+  expect(native.scanFormats).not.toHaveBeenCalled();
+});
+
+test('a scan error leaves the grid in place and a second pull can recover', async () => {
+  native.access.mockResolvedValue('granted');
+  native.scanFormats.mockRejectedValueOnce(new Error('scan interrupted'));
+  await pull();
+  expect(refresher().refreshing).toBe(false);
+  expect(shows('Couldn’t refresh Library. Check access and try again.')).toBe(
+    true,
+  );
+  expect(button('Open North')).toBeDefined();
+  native.documents.mockResolvedValueOnce([]);
+  await pull();
+  expect(shows('Your library is empty')).toBe(true);
+  expect(refresher().enabled).toBe(true);
+});
+
+test('a pull in Quotes reloads highlights even with the same Library books', async () => {
+  await press('Open menu', 'Quotes');
+  mockReader['marks-1'] = JSON.stringify([
+    {
+      kind: 'quote',
+      id: '51',
+      position: '0:0',
+      note: '',
+      quote: 'A new passage',
+      start: 0,
+    },
+  ]);
+  expect(shows('A new passage')).toBe(false);
+  await pull();
+  expect(shows('A new passage')).toBe(true);
+});
+
+test('clearing statistics requires confirmation, survives reopening and preserves the actual book', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const reading = {
+    ...north,
+    openedAt: 10,
+    readSeconds: 35,
+    readingStatus: 'reading',
+    favorite: true,
+    progress: 0.5,
+    position: '1:0.500000:flow',
+  };
+  native.documents.mockResolvedValue([reading]);
+  mockReader['marks-1'] = '[]';
+  await press('Open menu', 'Reading Statistics');
+  await pull();
+  expect(shows('35 sec')).toBe(true);
+  await press('Clear reading statistics');
+  const choices = alert.mock.calls[0][2]!;
+  expect(choices.map(choice => choice.text)).toEqual(['Cancel', 'Clear']);
+  choices[0].onPress?.();
+  expect(mockSaveStatistics).not.toHaveBeenCalled();
+  expect(button('Reopen North')).toBeDefined();
+  await press('Clear reading statistics');
+  await act(async () => {
+    await alert.mock.calls[1][2]![1].onPress?.();
+  });
+  expect(shows('0 sec')).toBe(true);
+  expect(shows('No reading history yet.')).toBe(true);
+  expect(button('Clear reading statistics').props.disabled).toBe(true);
+  expect(() => button('Reopen North')).toThrow();
+  expect(native.saveReading).not.toHaveBeenCalled();
+  expect(native.updateBooks).not.toHaveBeenCalled();
+  expect(mockReader).toEqual({ 'marks-1': '[]' });
+  await press('Open menu', 'Library');
+  expect(button('Resume North').props.accessibilityValue.text).toBe('50% read');
+  await press('Open menu', 'Reading Statistics');
+  expect(shows('0 sec')).toBe(true);
+  native.documents.mockResolvedValue([
+    { ...reading, readSeconds: 47, openedAt: Date.now() + 1000 },
+  ]);
+  await pull();
+  expect(shows('12 sec')).toBe(true);
+  await press('Reopen North');
+  expect(native.readSection).toHaveBeenCalledWith('1', 1);
+});
+
+test('a failed statistics reset keeps existing totals and history', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  native.documents.mockResolvedValueOnce([
+    { ...north, openedAt: 10, readSeconds: 22 },
+  ]);
+  await pull();
+  await press('Open menu', 'Reading Statistics', 'Clear reading statistics');
+  mockSaveStatistics.mockRejectedValueOnce(new Error('storage full'));
+  await act(async () => {
+    await alert.mock.calls[0][2]![1].onPress?.();
+  });
+  expect(shows('Couldn’t clear statistics. Try again.')).toBe(true);
+  expect(shows('22 sec')).toBe(true);
+  expect(button('Reopen North')).toBeDefined();
+  expect(mockStatistics.period).toBeUndefined();
 });
 
 test('sidebar and reading controls use the themed icon set and keep their button labels', async () => {
@@ -170,10 +365,12 @@ test('sidebar and reading controls use the themed icon set and keep their button
         })
         .props.onPress();
     });
-    const icon = app.root.findByType(AppIcon);
-    expect(
-      StyleSheet.flatten(icon.findByType(Image).props.style).tintColor,
-    ).toBe(theme.accent);
+    const icons = app.root.findAllByType(AppIcon);
+    expect(icons.map(icon => icon.props.name)).toContain('reading');
+    for (const icon of icons.filter(item => !item.props.inverted))
+      expect(
+        StyleSheet.flatten(icon.findByType(Image).props.style).tintColor,
+      ).toBe(theme.accent);
   }
   await press('Cancel', 'Open North');
   await reveal();
@@ -574,7 +771,7 @@ test('the sun button opens reading brightness and restores system brightness', a
   expect(button('Reading settings')).toBeDefined();
 });
 
-test('the whole settings sheet remains usable until three seconds after the last adjustment', async () => {
+test('the whole settings sheet returns to normal 1.5 seconds after the last adjustment', async () => {
   await press('Open North');
   await reveal();
   await press('Reading settings');
@@ -591,16 +788,17 @@ test('the whole settings sheet remains usable until three seconds after the last
   expect(sheet().props.preview).toBe(false);
   await press('Increase font size');
   expect(sheet().props.preview).toBe(true);
-  await idle(1400);
+  await idle(850);
   expect(sheet().props.preview).toBe(true);
   await press('Decrease line spacing');
-  await idle(2100);
+  // The first timer would now have fired. The second adjustment restarts it.
+  await idle(900);
   expect(sheet().props.preview).toBe(true);
   expect(JSON.parse(mockReader.preferences)).toMatchObject({
     size: 21,
     spacing: 1.5,
   });
-  await idle(1200);
+  await idle(750);
   expect(sheet().props.preview).toBe(false);
   await chooseReadingOption('Page colors Sepia');
   await press('More settings');

@@ -15,6 +15,7 @@ import { ThemePicker } from '../theme/ThemePicker';
 import { defaultTheme } from '../theme/themes';
 import { addFirstBook } from './addFirstBook';
 import { Entrance } from './Entrance';
+import { QuickTourButton } from './QuickTour';
 import { ReadingPreview } from './ReadingPreview';
 import { WelcomeScreen } from './WelcomeScreen';
 
@@ -135,11 +136,6 @@ export function Onboarding({ onFinish }: Props) {
       <Entrance>
         <View style={styles.body}>
           {step === 'theme' && <ArrodeReadLogo theme={theme} />}
-          {step === 'library' && (
-            <View style={[styles.badge, { backgroundColor: theme.surface }]}>
-              <AppIcon name="library" theme={theme} size={48} />
-            </View>
-          )}
           <Text
             accessibilityRole="header"
             accessibilityLiveRegion="polite"
@@ -159,10 +155,17 @@ export function Onboarding({ onFinish }: Props) {
             />
           )}
           {step === 'library' && (
-            <Text style={[styles.description, text]}>
-              Choose a book from your device or add one later from All
-              Documents. Your original file stays where it is.
-            </Text>
+            <>
+              <QuickTourButton
+                theme={theme}
+                reading={skipped ? defaults : reading}
+                disabled={busy}
+              />
+              <Text style={[styles.description, text]}>
+                Choose a book from your device or add one later from All
+                Documents. Your original file stays where it is.
+              </Text>
+            </>
           )}
         </View>
         {step === 'library' ? (
@@ -229,7 +232,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 16,
   },
-  badge: { padding: 24, borderRadius: 48, marginBottom: 24 },
   description: {
     alignSelf: 'center',
     fontSize: 17,

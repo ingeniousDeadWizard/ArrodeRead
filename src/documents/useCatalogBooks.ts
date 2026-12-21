@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import catalog, { type CatalogBook } from './NativeBookCatalog';
+import type { Format } from './formats';
+import catalog, { type CatalogBook, type Spec } from './NativeBookCatalog';
+
+// Called only after Android has granted discovery access. Older development
+// builds can scan the default formats through documents(true).
+export async function scanDocuments(storage: Spec, discovery: Format[]) {
+  if (typeof storage.scanFormats !== 'function') return storage.documents(true);
+  await storage.scanFormats(discovery);
+  return storage.documents(false);
+}
 
 export function useCatalogBooks(paused = false) {
   const [books, setBooks] = useState<CatalogBook[]>([]);
@@ -94,6 +103,7 @@ export function useCatalogBooks(paused = false) {
 
   return {
     books,
+    revision,
     setBooks,
     updateReading,
     replaceBooks,

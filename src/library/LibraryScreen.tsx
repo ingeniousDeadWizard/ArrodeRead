@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   Pressable,
   FlatList,
+  RefreshControl,
   StatusBar,
   StyleSheet,
   Text,
@@ -59,7 +60,7 @@ type LibraryScreenProps = {
 const emptyShelf: CustomShelf = { id: 0, name: '', bookIds: [] };
 
 export function LibraryScreen({
-  preferences: { theme, layout },
+  preferences: { theme, layout, discovery },
   shelves,
   recent,
   onSelect,
@@ -70,8 +71,8 @@ export function LibraryScreen({
   onCollection,
 }: LibraryScreenProps) {
   const [reading, setReading] = useState<CatalogBook>();
-  const library = useLibrary(!!reading);
-  const { chosen, status, notice, removing, notify } = library;
+  const library = useLibrary(!!reading, discovery);
+  const { chosen, status, notice, busy, refreshing, notify } = library;
   const { display, save } = useLibraryDisplay();
   const scrollRef = useRef<FlatList<CatalogBook[]>>(null);
   const { width, fontScale } = useWindowDimensions();
@@ -219,6 +220,19 @@ export function LibraryScreen({
           <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
           <FlatList
             ref={scrollRef}
+            refreshControl={
+              catalog ? (
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={library.refresh}
+                  enabled={status !== 'loading' && (!busy || refreshing)}
+                  colors={[theme.accent]}
+                  progressBackgroundColor={theme.surface}
+                />
+              ) : undefined
+            }
+            overScrollMode="never"
+            bounces={false}
             contentContainerStyle={styles.content}
             data={rows}
             keyExtractor={row => row[0].id}
@@ -301,7 +315,7 @@ export function LibraryScreen({
                 )}
                 {status === 'error' && (
                   <Text accessibilityRole="alert" style={[styles.notice, text]}>
-                    Couldn’t load your library. Open All Documents to retry.
+                    Couldn’t load your library. Pull down to retry.
                   </Text>
                 )}
                 {temporary && (
@@ -320,12 +334,20 @@ export function LibraryScreen({
                   <Quotes
                     theme={theme}
                     books={chosen}
+                    refreshKey={library.revision}
                     open={open}
                     notify={notify}
                   />
                 )}
                 {collection === 'statistics' && (
-                  <Statistics books={chosen} theme={theme} open={open} />
+                  <Statistics
+                    books={chosen}
+                    theme={theme}
+                    open={open}
+                    notify={notify}
+                    refreshKey={library.revision}
+                    busy={busy || status !== 'ready'}
+                  />
                 )}
                 {browseShelves && (
                   <View style={styles.shelves}>
@@ -406,7 +428,7 @@ export function LibraryScreen({
                   theme={theme}
                   columns={columns}
                   books={item}
-                  busy={removing}
+                  busy={busy}
                   selected={selection}
                   onOpen={open}
                   onSelect={id => (canOrganize ? toggle(id) : setActions([id]))}

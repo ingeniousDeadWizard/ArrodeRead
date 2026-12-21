@@ -12,7 +12,7 @@ type Props = {
   busy: boolean;
   selected: Set<string>;
   onOpen: (book: CatalogBook) => void;
-  onSelect: (id: string) => void;
+  onSelect?: (id: string) => void;
   onOptions: (book: CatalogBook) => void;
 };
 
@@ -31,7 +31,7 @@ export function SelectedBooks({
     <View style={styles.grid}>
       {books.map(book => {
         const checked = selected.has(book.id);
-        const selecting = selected.size > 0;
+        const selecting = !!onSelect && selected.size > 0;
         const progress =
           book.readingStatus === 'finished' ? 1 : book.progress ?? 0;
         return (
@@ -42,10 +42,12 @@ export function SelectedBooks({
                 accessibilityLabel={`${selecting ? 'Select' : 'Open'} ${
                   book.title
                 }`}
-                accessibilityHint="Hold to select multiple books"
+                accessibilityHint={
+                  onSelect ? 'Hold to select multiple books' : undefined
+                }
                 accessibilityState={{ selected: checked }}
                 disabled={busy}
-                onLongPress={() => onSelect(book.id)}
+                onLongPress={onSelect ? () => onSelect(book.id) : undefined}
                 onPress={() => (selecting ? onSelect(book.id) : onOpen(book))}
                 style={({ pressed }) => [
                   StyleSheet.absoluteFill,

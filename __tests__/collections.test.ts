@@ -51,6 +51,24 @@ test('favorite and status overlap while unselected documents stay out of every c
   });
 });
 
+test('a fresh statistics period counts only new activity and leaves collections intact', () => {
+  const period = { since: 30, seconds: { a: 55, b: 10 } };
+  expect(readingSummary([a, b], period)).toEqual({
+    total: 2,
+    opened: 0,
+    seconds: 0,
+    reading: 1,
+    finished: 1,
+    favorites: 1,
+  });
+  const reopened = { ...a, openedAt: 36, readSeconds: 67 };
+  expect(readingSummary([reopened, b], period)).toMatchObject({
+    opened: 1,
+    seconds: 12,
+  });
+  expect(readingSummary([a, b]).seconds).toBe(65);
+});
+
 test('book search and all sort orders preserve the underlying order', () => {
   expect(
     matchingBooks(books, 'library', undefined, '  ALAN ', 'Title'),

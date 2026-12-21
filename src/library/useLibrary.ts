@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import catalog, {
   type CatalogBook,
   type CustomShelf,
 } from '../documents/NativeBookCatalog';
 import { useCatalogActions } from '../documents/useCatalogActions';
-import { useCatalogBooks } from '../documents/useCatalogBooks';
+import { scanDocuments, useCatalogBooks } from '../documents/useCatalogBooks';
+import { defaultDiscovery, type Format } from '../documents/formats';
 
-export function useLibrary(reading = false) {
-  const { books, setBooks, replaceBooks, updateReading } =
+export function useLibrary(
+  reading = false,
+  discovery: Format[] = defaultDiscovery,
+) {
+  const { books, setBooks, replaceBooks, updateReading, revision } =
     useCatalogBooks(reading);
   const { notice, changeMembership, pending, notify, run, editBooks } =
     useCatalogActions(setBooks);
@@ -16,15 +20,29 @@ export function useLibrary(reading = false) {
     catalog ? 'loading' : 'ready',
   );
 
-  useEffect(() => {
-    if (!catalog) return;
-    let active = true;
-    Promise.all([catalog.documents(false), catalog.shelves?.() ?? []])
-      .then(([rows, savedShelves]) => {
-        if (!active) return;
+  const load = useCallback(
+    async (rescan: boolean) => {
+      if (!catalog) return;
+      const scan = rescan && (await catalog.access()) === 'granted';
+      const [rows, savedShelves] = await Promise.all([
+        scan ? scanDocuments(catalog, discovery) : catalog.documents(false),
+        catalog.shelves?.() ?? [],
+      ]);
+      // Discovery updates All Documents. Only chosen books belong in Library.
+      return () => {
         replaceBooks(rows.filter(book => book.inLibrary));
         setShelves(savedShelves);
         setStatus('ready');
+      };
+    },
+    [discovery, replaceBooks],
+  );
+
+  useEffect(() => {
+    let active = true;
+    load(false)
+      .then(apply => {
+        if (active) apply?.();
       })
       .catch(() => {
         if (active) setStatus('error');
@@ -32,7 +50,18 @@ export function useLibrary(reading = false) {
     return () => {
       active = false;
     };
-  }, [replaceBooks]);
+  }, [load]);
+
+  function refresh() {
+    return run(
+      async () => {
+        const apply = await load(true);
+        apply?.();
+      },
+      'refresh',
+      'Couldn’t refresh Library. Check access and try again.',
+    );
+  }
 
   function changeShelf(
     previous: CustomShelf | undefined,
@@ -76,7 +105,10 @@ export function useLibrary(reading = false) {
   return {
     chosen: books.filter(book => book.inLibrary),
     removeBook: (book: CatalogBook) => changeMembership(book, false),
-    removing: pending === 'membership',
+    busy: pending !== undefined,
+    refreshing: pending === 'refresh',
+    refresh,
+    revision,
     shelves,
     changeShelf,
     editBooks,

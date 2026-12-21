@@ -17,7 +17,7 @@ type Props = {
   book: CatalogBook;
   busy: boolean;
   open: (book: CatalogBook) => void;
-  details: (book: CatalogBook) => void;
+  details?: (book: CatalogBook) => void;
   theme: Theme;
   onMembershipChange: (book: CatalogBook, selected: boolean) => void;
 };
@@ -198,14 +198,16 @@ export const DocumentRow = memo(function DocumentRowContent({
         <QuickPress
           accessibilityRole="button"
           accessibilityLabel={`Open ${book.title}`}
-          accessibilityHint="Hold for document details and actions"
+          accessibilityHint={
+            details ? 'Hold for document details and actions' : undefined
+          }
           accessibilityValue={
             book.openedAt
               ? { text: displayPercent(book.progress ?? 0) + '% read' }
               : undefined
           }
           onPress={() => open(book)}
-          onLongPress={() => details(book)}
+          onLongPress={details ? () => details(book) : undefined}
           style={({ pressed }) => [styles.open, pressed && styles.muted]}
         >
           <View style={[styles.thumbnail, surface]}>

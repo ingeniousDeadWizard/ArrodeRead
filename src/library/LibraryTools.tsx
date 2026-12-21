@@ -2,11 +2,18 @@ import { QuickPress } from '../components/QuickPress';
 import { AppIcon, type IconName } from '../components/AppIcon';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Theme } from '../theme/themes';
 import type { CatalogBook, CustomShelf } from '../documents/NativeBookCatalog';
 import { LibrarySheet, MenuRow } from './LibrarySheet';
-import { readingSummary, sorts, type Sort } from './collections';
+import {
+  inHistory,
+  readingSummary,
+  readingTime,
+  sorts,
+  type Sort,
+} from './collections';
+import { useReadingPeriod } from './useReadingPeriod';
 
 type Display = { sort: Sort; columns: number };
 const storage = createAsyncStorage('library_display');
@@ -192,12 +199,51 @@ export function Statistics({
   open,
   books,
   theme,
+  notify,
+  refreshKey,
+  busy,
 }: {
   open: (book: CatalogBook) => void;
   books: CatalogBook[];
   theme: Theme;
+  notify: (message: string) => void;
+  refreshKey: number;
+  busy: boolean;
 }) {
-  const data = readingSummary(books);
+  const { period, saving, failed, reset } = useReadingPeriod(refreshKey);
+  if (!period)
+    return (
+      <Text style={[styles.caption, { color: theme.text }]}>
+        {failed
+          ? 'Couldn’t load statistics. Pull down to retry.'
+          : 'Loading statistics…'}
+      </Text>
+    );
+
+  const data = readingSummary(books, period);
+  const disabled = busy || saving || (!data.opened && !data.seconds);
+  function confirmClear() {
+    if (disabled) return;
+    Alert.alert(
+      'Clear reading statistics?',
+      'Start reading time and history over for your Library. Your books, reading progress, bookmarks, highlights and Continue Reading will stay as they are.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear',
+          style: 'destructive',
+          onPress: async () => {
+            const saved = await reset(books);
+            notify(
+              saved
+                ? 'Reading statistics cleared.'
+                : 'Couldn’t clear statistics. Try again.',
+            );
+          },
+        },
+      ],
+    );
+  }
   const time =
     data.seconds < 60
       ? `${data.seconds} sec`
@@ -206,7 +252,27 @@ export function Statistics({
         )} min`;
   return (
     <View style={styles.stats}>
-      <Text style={[styles.duration, { color: theme.accent }]}>{time}</Text>
+      <View style={styles.summary}>
+        <Text style={[styles.duration, styles.time, { color: theme.accent }]}>
+          {time}
+        </Text>
+        <QuickPress
+          accessibilityRole="button"
+          accessibilityLabel="Clear reading statistics"
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={confirmClear}
+          style={[
+            styles.clear,
+            { backgroundColor: theme.surface },
+            disabled && styles.dim,
+          ]}
+        >
+          <Text style={[styles.clearLabel, { color: theme.text }]}>
+            {saving ? 'Clearing…' : 'Clear'}
+          </Text>
+        </QuickPress>
+      </View>
       <Text style={{ color: theme.text }}>
         Time in the reader for books in your Library
       </Text>
@@ -228,8 +294,11 @@ export function Statistics({
       <Text style={[styles.duration, { color: theme.text }]}>
         Reading history
       </Text>
+      {!data.opened && (
+        <Text style={{ color: theme.text }}>No reading history yet.</Text>
+      )}
       {books
-        .filter(book => book.openedAt)
+        .filter(book => inHistory(book, period))
         .sort((a, b) => b.openedAt! - a.openedAt!)
         .map(book => (
           <QuickPress
@@ -248,7 +317,7 @@ export function Statistics({
               </Text>
               <Text style={{ color: theme.text }}>
                 {new Date(book.openedAt!).toLocaleDateString()} ·{' '}
-                {Math.round((book.readSeconds ?? 0) / 60)} min
+                {Math.round(readingTime(book, period) / 60)} min
               </Text>
             </View>
             <Text style={{ color: theme.accent }}>
@@ -287,6 +356,16 @@ const styles = StyleSheet.create({
   },
   details: { flex: 1, gap: 6 },
   stats: { gap: 12, marginTop: 24 },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  time: { flex: 1 },
+  clear: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    justifyContent: 'center',
+  },
+  clearLabel: { fontSize: 16, fontWeight: '600' },
+  dim: { opacity: 0.45 },
   duration: { fontSize: 32, fontWeight: 'bold' },
   stat: {
     flexDirection: 'row',

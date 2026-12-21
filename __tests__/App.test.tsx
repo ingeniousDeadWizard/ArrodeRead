@@ -4,6 +4,9 @@ import {
   Alert,
   Animated,
   BackHandler,
+  Image,
+  Modal,
+  PanResponder,
   StyleSheet,
   Switch,
   Text,
@@ -16,6 +19,8 @@ import { addFirstBook } from '../src/onboarding/addFirstBook';
 import { parseReaderSettings } from '../src/reader/preferences';
 import launcherIcon from '../src/settings/NativeLauncherIcon';
 import { LibraryScreen } from '../src/library/LibraryScreen';
+import { BookCover } from '../src/library/BookCover';
+import { SelectedBooks } from '../src/library/SelectedBooks';
 import { ThemePicker } from '../src/theme/ThemePicker';
 import { defaultTheme, themes } from '../src/theme/themes';
 
@@ -213,6 +218,186 @@ test('reduced motion skips logo and screen transitions', async () => {
   await press('Continue');
   expect(heading()).toBe('Find your reading comfort');
   expect(timing).not.toHaveBeenCalled();
+});
+
+function previewBooks() {
+  return renderer.root
+    .findByProps({ testID: 'reading-layout-preview' })
+    .findAllByType(BookCover)
+    .map(cover => cover.props.book.title);
+}
+
+test('the optional tour uses the draft style and keeps practice separate from setup', async () => {
+  await launch();
+  await press('Get Started');
+  await press('Teal', 'radio');
+  await press('Continue');
+  await press('Page color Paper', 'radio');
+  await press('Typeface Serif', 'radio');
+  await press('Continue');
+  const tour = renderer.root.findByProps({ accessibilityLabel: 'Quick tour' });
+  const covers = tour.findAllByType(Image).map(item => item.props.source);
+  expect(covers).toEqual(
+    expect.arrayContaining([
+      require('../assets/images/time-machine.png'),
+      require('../assets/images/secret-garden.png'),
+      require('../assets/images/moby-dick.png'),
+    ]),
+  );
+  await press('Quick tour');
+  expect(hasText('All Documents')).toBe(true);
+  await press('Add The Time Machine to Library');
+  await press('View Library');
+  await press('Sort and layout');
+  await press('3 per row');
+  await press('Apply');
+  expect(
+    renderer.root
+      .findAllByType(SelectedBooks)
+      .map(row => row.props.books.length),
+  ).toEqual([3, 1]);
+  await press('Sort and layout');
+  await press('1 per row');
+  await press('Apply');
+  expect(renderer.root.findAllByType(SelectedBooks)).toHaveLength(4);
+  await press('Options for The Time Machine');
+  await press('Add to Bookshelf');
+  await press('Add to Classics');
+  expect(hasText('The Time Machine added to Classics.')).toBe(true);
+  await press('Options for The Time Machine');
+  await press('Add to Favorites');
+  await press('Open The Time Machine');
+  expect(hasText('In your own books')).toBe(true);
+  const tips = renderer.root
+    .findAllByType(Text)
+    .map(node => node.props.children)
+    .join(' ');
+  expect(tips).toContain('under Quotes');
+  expect(tips).toContain('Draw to sketch');
+  expect(tips).toContain('bookmarks under Chapters or Pages');
+  const sample = renderer.root
+    .findAllByType(Text)
+    .find(node =>
+      String(node.props.children).startsWith('The clock struck twelve'),
+    );
+  expect(StyleSheet.flatten(sample?.props.style)).toMatchObject({
+    fontFamily: 'serif',
+    color: '#3E3026',
+  });
+  await press('Show reading controls');
+  await press('Add bookmark');
+  await press('Hide reading controls');
+  await press('Show reading controls');
+  await press('Close sample book');
+  expect(hasText('Continue Reading')).toBe(true);
+  expect(previewBooks()).toEqual(['The Time Machine']);
+  await press('Three books', 'radio');
+  expect(previewBooks()).toEqual([
+    'The Time Machine',
+    'The Secret Garden',
+    'Moby-Dick',
+  ]);
+  await press('Resume The Time Machine');
+  await press('Remove bookmark');
+  await press('Preview Continue Reading');
+  await press('Resume The Secret Garden');
+  await press('Preview Continue Reading');
+  expect(previewBooks()).toEqual([
+    'The Secret Garden',
+    'The Time Machine',
+    'Moby-Dick',
+  ]);
+  await press('Finish tour');
+  expect(heading()).toBe('Your library awaits');
+  expect(background()).toBe('#0C262B');
+  expect(storage.setMany).not.toHaveBeenCalled();
+  expect(addFirstBook).not.toHaveBeenCalled();
+  expect(setIcon).not.toHaveBeenCalled();
+  await press('Explore Library');
+  expect(heading()).toBe('Library');
+  expect(storage.setMany).toHaveBeenCalledWith(
+    expect.objectContaining({ readingLayout: 'focus' }),
+  );
+  expect(setIcon).toHaveBeenCalledWith('teal');
+});
+
+test('a real document swipe adds a sample, and Android Back and Skip discard the tour', async () => {
+  await launch();
+  await press('Get Started');
+  await press('Continue');
+  await press('Skip');
+  const responders = jest.spyOn(PanResponder, 'create');
+  await press('Quick tour');
+  const [handlers] = responders.mock.calls[0];
+  const event = {} as Parameters<
+    NonNullable<typeof handlers.onPanResponderRelease>
+  >[0];
+  const gesture = { dx: 12, dy: 1, numberActiveTouches: 1 } as Parameters<
+    NonNullable<typeof handlers.onPanResponderRelease>
+  >[1];
+  act(() => {
+    expect(handlers.onMoveShouldSetPanResponderCapture?.(event, gesture)).toBe(
+      true,
+    );
+    handlers.onPanResponderGrant?.(event, { ...gesture, dx: 0 });
+    handlers.onPanResponderRelease?.(event, { ...gesture, dx: 80 });
+  });
+  await press('View Library');
+  await press('Open The Time Machine');
+  const back = () =>
+    act(() => renderer.root.findByType(Modal).props.onRequestClose());
+  back();
+  expect(hasText('Your Library')).toBe(true);
+  back();
+  await press('Remove The Time Machine from Library');
+  await press('Add Moby-Dick to Library');
+  await press('Skip tour');
+  await press('Quick tour');
+  await press('Add Moby-Dick to Library');
+  back();
+  expect(renderer.root.findAllByType(Modal)).toHaveLength(0);
+  expect(heading()).toBe('Your library awaits');
+  await press('Explore Library');
+  expect(storage.setMany).toHaveBeenCalledTimes(1);
+  expect(addFirstBook).not.toHaveBeenCalled();
+});
+
+test('Settings can replay the tour without losing edits or writing reader settings', async () => {
+  storage.getMany.mockResolvedValue({
+    themeId: 'mono',
+    preferences: JSON.stringify({ size: 24, font: 'monospace' }),
+  });
+  await launch();
+  await press('Open menu');
+  await press('Settings');
+  await press('Paper', 'radio');
+  await press('Three books', 'radio');
+  await press('Quick tour');
+  await press('View Library');
+  await press('Open Jane Eyre');
+  const paragraph = renderer.root
+    .findAllByType(Text)
+    .find(node =>
+      String(node.props.children).startsWith('The letter was still'),
+    );
+  expect(StyleSheet.flatten(paragraph?.props.style)).toMatchObject({
+    fontFamily: 'monospace',
+    fontSize: 24,
+  });
+  await press('Show reading controls');
+  await press('Add bookmark');
+  await press('Skip tour');
+  expect(heading()).toBe('Settings');
+  expect(background()).toBe('#F7EFDF');
+  expect(storage.setMany).not.toHaveBeenCalled();
+  expect(setIcon.mock.calls).toEqual([['mono']]);
+  await press('Save changes');
+  expect(storage.setMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      themeId: 'paper',
+      readingLayout: 'recent',
+    }),
+  );
 });
 
 test('a saved Charcoal choice keeps the orange logo when previewing and canceling', async () => {
@@ -422,7 +607,15 @@ test('one book is the default and changing layout preserves recent selections', 
   await press('Jane Eyre by Charlotte Brontë');
   await press('Open menu');
   await press('Settings');
+  expect(previewBooks()).toEqual(['The Time Machine']);
+  expect(hasText('H. G. Wells')).toBe(true);
   await press('Three books', 'radio');
+  expect(previewBooks()).toEqual([
+    'The Time Machine',
+    'The Secret Garden',
+    'Moby-Dick',
+  ]);
+  expect(hasText('H. G. Wells')).toBe(false);
   await press('Cancel');
   expect(recentLabels()).toEqual([]);
   expect(storage.setMany).not.toHaveBeenCalled();

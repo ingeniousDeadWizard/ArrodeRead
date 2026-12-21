@@ -47,7 +47,7 @@ export function ReadingSettings({
   function showPreview(held = false) {
     clearTimeout(timer.current);
     setPreview(true);
-    if (!held) timer.current = setTimeout(() => setPreview(false), 3000);
+    if (!held) timer.current = setTimeout(() => setPreview(false), 1500);
   }
   function update(patch: Partial<ReaderPreferences>, held = false) {
     save(patch, held);

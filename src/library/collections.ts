@@ -91,15 +91,29 @@ export function setShelfBooks(
   return { ...shelf, bookIds: [...ids] };
 }
 
-export function readingSummary(books: CatalogBook[]) {
+// The reader needs lifetime totals for its time estimates and last-opened
+// dates for Continue Reading. Only Reading Statistics uses this reset point.
+export type ReadingPeriod = { since: number; seconds: Record<string, number> };
+
+export function readingTime(book: CatalogBook, period?: ReadingPeriod) {
+  return Math.max(0, (book.readSeconds ?? 0) - (period?.seconds[book.id] ?? 0));
+}
+
+export function inHistory(book: CatalogBook, period?: ReadingPeriod) {
+  if (!book.openedAt) return false;
+  if (!period || period.seconds[book.id] === undefined) return true;
+  return book.openedAt > period.since || readingTime(book, period) > 0;
+}
+
+export function readingSummary(books: CatalogBook[], period?: ReadingPeriod) {
   return {
     total: books.length,
-    opened: books.filter(b => b.openedAt).length,
+    opened: books.filter(b => inHistory(b, period)).length,
     reading: books.filter(b => b.readingStatus === 'reading').length,
     finished: books.filter(b => b.readingStatus === 'finished').length,
     favorites: books.filter(b => b.favorite).length,
     seconds: Math.floor(
-      books.reduce((sum, b) => sum + (b.readSeconds ?? 0), 0),
+      books.reduce((sum, b) => sum + readingTime(b, period), 0),
     ),
   };
 }

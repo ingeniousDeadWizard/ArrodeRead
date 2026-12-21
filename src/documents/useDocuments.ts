@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, PermissionsAndroid } from 'react-native';
 import { useCatalogActions } from './useCatalogActions';
 import { importMessages, pickDocument, supportedFormats } from './pickDocument';
-import { useCatalogBooks } from './useCatalogBooks';
+import { scanDocuments, useCatalogBooks } from './useCatalogBooks';
 import catalog, { type CatalogBook } from './NativeBookCatalog';
 import { defaultDiscovery, type Format } from './formats';
 
@@ -31,12 +31,7 @@ export function useDocuments(discovery: Format[] = defaultDiscovery) {
       loaded.current = true;
     }
     if (permission === 'granted') {
-      if (typeof catalog.scanFormats === 'function') {
-        await catalog.scanFormats(discovery);
-        replaceBooks(await catalog.documents(false));
-      } else {
-        replaceBooks(await catalog.documents(true));
-      }
+      replaceBooks(await scanDocuments(catalog, discovery));
     }
   }, [discovery, replaceBooks]);
 
