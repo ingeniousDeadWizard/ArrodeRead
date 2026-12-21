@@ -46,7 +46,7 @@ export function Bookshelf({ shelf, theme, columns, onSelect }: BookshelfProps) {
               pressed && styles.pressed,
             ]}
           >
-            <BookCover book={book} />
+            <BookCover book={book} theme={theme} />
             <Text
               numberOfLines={2}
               style={[styles.title, { color: theme.text }]}

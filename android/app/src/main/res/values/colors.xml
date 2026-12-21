@@ -2,4 +2,14 @@
 <resources>
     <color name="launcher_background">#000000</color>
     <color name="launcher_foreground">#FFFFFF</color>
+    <color name="launcher_lavender_background">#19191B</color>
+    <color name="launcher_lavender_foreground">#BDAEFF</color>
+    <color name="launcher_charcoal_background">#19191B</color>
+    <color name="launcher_charcoal_foreground">#FF9800</color>
+    <color name="launcher_midnight_background">#0D0226</color>
+    <color name="launcher_midnight_foreground">#B6AAFF</color>
+    <color name="launcher_teal_background">#0C262B</color>
+    <color name="launcher_teal_foreground">#59D6C3</color>
+    <color name="launcher_paper_background">#F7EFDF</color>
+    <color name="launcher_paper_foreground">#94461F</color>
 </resources>

@@ -1,14 +1,15 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { CatalogBook } from '../documents/NativeBookCatalog';
 import type { ReadingLayout } from '../settings/preferences';
 import type { Theme } from '../theme/themes';
 import { BookCover } from './BookCover';
 import type { Book } from './sampleLibrary';
 
-type ContinueReadingProps = {
+type ContinueReadingProps<T> = {
   theme: Theme;
-  books: Book[];
+  books: T[];
   layout: ReadingLayout;
-  onSelect: (book: Book) => void;
+  onSelect: (book: T) => void;
 };
 
 function Progress({ theme, value }: { theme: Theme; value: number }) {
@@ -28,12 +29,19 @@ function Progress({ theme, value }: { theme: Theme; value: number }) {
   );
 }
 
-export function ContinueReading({
+// The catalog stores a fraction. Sample books already use whole percentages.
+function percent(book: Book | CatalogBook) {
+  return 'cover' in book
+    ? book.progress
+    : Math.round((book.progress ?? 0) * 100);
+}
+
+export function ContinueReading<T extends Book | CatalogBook>({
   theme,
   books,
   layout,
   onSelect,
-}: ContinueReadingProps) {
+}: ContinueReadingProps<T>) {
   const [first] = books;
   if (!first) {
     return null;
@@ -48,35 +56,58 @@ export function ContinueReading({
         Continue Reading
       </Text>
       {layout === 'focus' ? (
-        <View style={[styles.focus, { backgroundColor: theme.surface }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Resume ${first.title}`}
+          accessibilityValue={{ text: `${percent(first)}% read` }}
+          onPress={() => onSelect(first)}
+          style={({ pressed }) => [
+            styles.focus,
+            { backgroundColor: theme.surface },
+            pressed && styles.pressed,
+          ]}
+        >
           <View style={styles.thumbnail}>
-            <BookCover book={first} />
+            <BookCover book={first} theme={theme} />
           </View>
           <View style={styles.details}>
-            <Text style={[styles.title, { color: theme.text }]}>
+            <Text
+              numberOfLines={2}
+              style={[styles.title, { color: theme.text }]}
+            >
               {first.title}
             </Text>
-            <Text style={[styles.author, { color: theme.text }]}>
-              {first.author}
-            </Text>
-            <Progress theme={theme} value={first.progress} />
+            {!!first.author && (
+              <Text
+                numberOfLines={1}
+                style={[styles.author, { color: theme.text }]}
+              >
+                {first.author}
+              </Text>
+            )}
+            <Progress theme={theme} value={percent(first)} />
           </View>
-        </View>
+        </Pressable>
       ) : (
         <View style={styles.row}>
           {books.slice(0, 3).map(book => (
             <Pressable
               key={book.id}
               accessibilityRole="button"
-              accessibilityLabel={`${book.title}, ${book.progress}% read`}
+              accessibilityLabel={
+                'cover' in book
+                  ? `${book.title}, ${percent(book)}% read`
+                  : `Resume ${book.title}`
+              }
+              accessibilityValue={{ text: `${percent(book)}% read` }}
               onPress={() => onSelect(book)}
               style={({ pressed }) => [
                 styles.recent,
                 pressed && styles.pressed,
               ]}
             >
-              <BookCover book={book} />
-              <Progress theme={theme} value={book.progress} />
+              <BookCover book={book} theme={theme} />
+              <Progress theme={theme} value={percent(book)} />
             </Pressable>
           ))}
         </View>

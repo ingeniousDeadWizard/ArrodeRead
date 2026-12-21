@@ -72,6 +72,12 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// Only the local offline build uses the development certificate outside debug.
+def uploadKeys = ["STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD"].collectEntries {
+    [(it): System.getenv("ARRODE_" + it)]
+}
+def hasUploadKey = uploadKeys.values().every { it }
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -86,6 +92,14 @@ android {
         versionName "1.0"
     }
     signingConfigs {
+        if (hasUploadKey) {
+            upload {
+                storeFile file(uploadKeys.STORE_FILE)
+                storePassword uploadKeys.STORE_PASSWORD
+                keyAlias uploadKeys.KEY_ALIAS
+                keyPassword uploadKeys.KEY_PASSWORD
+            }
+        }
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
@@ -98,11 +112,17 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            if (hasUploadKey) signingConfig signingConfigs.upload
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+        offline {
+            initWith release
+            matchingFallbacks = ["release"]
+            signingConfig signingConfigs.debug
+            manifestPlaceholders["usesCleartextTraffic"] = "false"
+            applicationIdSuffix ".offline"
+            versionNameSuffix "-offline"
         }
     }
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/launcher_lavender_background" />
+    <foreground>
+        <!-- Center the 3:2 mark in a 60 by 40 area of the 108dp adaptive layer. -->
+        <inset
+            android:drawable="@drawable/arrode_read_lavender_mark"
+            android:insetLeft="22.2222%"
+            android:insetRight="22.2222%"
+            android:insetTop="31.4815%"
+            android:insetBottom="31.4815%" />
+    </foreground>
+</adaptive-icon>

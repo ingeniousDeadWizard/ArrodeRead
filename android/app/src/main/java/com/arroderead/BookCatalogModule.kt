@@ -4,19 +4,26 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Base64
+import com.arroderead.BookDatabase.BookRow
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 class BookCatalogModule(private val context: ReactApplicationContext) : NativeBookCatalogSpec(context) {
   private val scanner = BookScanner(context)
   private val database = BookDatabase(context)
   private val worker = Executors.newSingleThreadExecutor()
+  private val reader = Executors.newSingleThreadExecutor()
+  private val pdfPreviews = BookPdfPreviews(context)
+  private val bookReader = BookReader(context, pdfPreviews)
+  private val thumbnails = BookThumbnails(context.cacheDir)
 
-  private fun runTask(promise: Promise, operation: () -> Any?) {
-    worker.execute {
+  private fun runTask(promise: Promise, executor: Executor = worker, operation: () -> Any?) {
+    executor.execute {
       try {
         promise.resolve(operation())
       } catch (error: Exception) {
@@ -38,33 +45,97 @@ class BookCatalogModule(private val context: ReactApplicationContext) : NativeBo
   override fun scanFormats(formats: ReadableArray, promise: Promise) = runTask(promise) {
     val enabled = (0 until formats.size()).map { requireNotNull(formats.getString(it)) }.toSet()
     database.refresh(scanner, enabled)
+    // Serialize cleanup with thumbnail writes so a new cover cannot be deleted
+    // between writing its JPEG and saving the reference in SQLite.
+    reader.execute {
+      try {
+        thumbnails.removeUnused(database.coverNames())
+      } catch (_: Exception) {
+        // Cache maintenance can wait for the next successful scan.
+      }
+    }
     null
   }
 
-  override fun documents(scan: Boolean, promise: Promise) = runTask(promise) {
-    if (scan) database.refresh(scanner, scanner.defaults)
+  private fun readableUris(): (BookRow) -> String? {
     val canScan = scanner.access() == "granted"
     val grants = context.contentResolver.persistedUriPermissions
         .filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
+    return { book ->
+      book.picked?.takeIf { it in grants } ?: book.scanned?.takeIf { canScan }
+    }
+  }
+
+  private fun metadata(title: String?, author: String?, coverUri: String?) =
+      Arguments.createMap().apply {
+        title?.let { putString("title", it) }
+        author?.let { putString("author", it) }
+        coverUri?.let { putString("coverUri", it) }
+      }
+
+  override fun documents(scan: Boolean, promise: Promise) = runTask(promise) {
+    if (scan) database.refresh(scanner, scanner.defaults)
+    val readableUri = readableUris()
     val result = Arguments.createArray()
     database.list().use { rows ->
       while (rows.moveToNext()) {
-        val picked = rows.getString(1)
-        val scanned = rows.getString(2)
-        val selected = rows.getInt(5) != 0
-        val readable = picked?.takeIf { it in grants } ?: scanned?.takeIf { canScan }
-        if (readable == null && !selected && picked == null) continue
-        result.pushMap(Arguments.createMap().apply {
-          putString("id", rows.getString(0))
-          putString("uri", readable ?: picked ?: rows.getString(0))
-          putString("title", rows.getString(3))
-          putString("format", rows.getString(4))
-          putBoolean("inLibrary", selected)
+        val book = BookRow(rows)
+        val readable = readableUri(book)
+        if (readable == null && !book.selected && book.picked == null) continue
+        val coverUri = thumbnails.uri(book.coverName)
+        result.pushMap(metadata(book.title ?: book.fileTitle, book.author, coverUri).apply {
+          putString("id", book.id)
+          putString("uri", readable ?: book.picked ?: book.id)
+          putString("fileTitle", book.fileTitle)
+          putBoolean("needsMetadata", book.needsMetadata(coverUri))
+          putString("format", book.format)
+          putBoolean("inLibrary", book.selected)
+          putBoolean("favorite", book.favorite)
+          putString("readingStatus", book.status)
+          putDouble("addedAt", book.addedAt)
+          putDouble("openedAt", book.openedAt)
+          putDouble("readSeconds", book.seconds)
+          putDouble("progress", book.progress)
+          book.position?.let { putString("position", it) }
           putBoolean("available", readable != null)
         })
       }
     }
     result
+  }
+
+  override fun readMetadata(id: String, promise: Promise) = runTask(promise, reader) {
+    val book = database.list(id).use { row ->
+      check(row.moveToFirst())
+      BookRow(row)
+    }
+    val cached = thumbnails.uri(book.coverName)
+    if (!book.needsMetadata(cached)) return@runTask metadata(book.title, book.author, cached)
+    val readableUri = readableUris()
+    val uri = Uri.parse(checkNotNull(readableUri(book)))
+    fun open() = checkNotNull(context.contentResolver.openInputStream(uri))
+    val details = when (book.format) {
+      "EPUB" -> BookEpub(::open).read()
+      "FB2", "FB2.ZIP" -> open().use { input ->
+        BookFb2 { Base64.decode(it, Base64.DEFAULT) }.read(input, book.format == "FB2.ZIP")
+      }
+      "PDF" -> BookDetails(null, null, null)
+      else -> error("No metadata reader for this format")
+    }
+    val cover = if (book.format == "PDF") {
+      thumbnails.write(book.selected) { file -> pdfPreviews.render(uri, file, book.selected) != null }
+    } else {
+      details.image?.let { thumbnails.save(it, book.selected) }
+    }
+    // Keep the existing thumbnail usable when the original cannot be read again.
+    if (cover == null && cached != null) return@runTask metadata(book.title, book.author, cached)
+    try {
+      check(database.saveMetadata(id, book.version, details, cover?.name))
+    } catch (error: Exception) {
+      cover?.delete()
+      throw error
+    }
+    metadata(details.title, details.author, thumbnails.uri(cover?.name))
   }
 
   override fun addFile(uri: String, bookmark: String, title: String, format: String, promise: Promise) =
@@ -79,8 +150,70 @@ class BookCatalogModule(private val context: ReactApplicationContext) : NativeBo
     null
   }
 
+  override fun updateBooks(changes: ReadableArray, promise: Promise) = runTask(promise) {
+    database.updateBooks((0 until changes.size()).map { index ->
+      val row = checkNotNull(changes.getMap(index))
+      BookDatabase.Change(checkNotNull(row.getString("id")), row.getBoolean("inLibrary"),
+          row.getBoolean("favorite"), checkNotNull(row.getString("readingStatus")))
+    })
+    null
+  }
+
+  override fun shelves(promise: Promise) = runTask(promise) {
+    Arguments.createArray().apply {
+      database.shelves().forEach { shelf ->
+        pushMap(Arguments.createMap().apply {
+          putDouble("id", shelf.id.toDouble())
+          putString("name", shelf.name)
+          putArray("bookIds", Arguments.createArray().apply { shelf.ids.forEach { pushString(it) } })
+        })
+      }
+    }
+  }
+
+  override fun saveShelf(id: Double, name: String, bookIds: ReadableArray, promise: Promise) =
+      runTask(promise) {
+        val ids = (0 until bookIds.size()).map { checkNotNull(bookIds.getString(it)) }
+        database.saveShelf(id.toLong(), name, ids).toDouble()
+      }
+
+  override fun deleteShelf(id: Double, promise: Promise) = runTask(promise) {
+    database.deleteShelf(id.toLong())
+    null
+  }
+
+  private fun section(id: String, index: Double, textOnly: Boolean) : com.facebook.react.bridge.WritableMap {
+    val row = database.list(id).use {
+      check(it.moveToFirst())
+      BookRow(it)
+    }
+    val uri = Uri.parse(checkNotNull(readableUris()(row)))
+    return bookReader.read(row, uri, index.toInt(), textOnly)
+  }
+
+  override fun readSection(id: String, index: Double, promise: Promise) = runTask(promise, reader) {
+    section(id, index, false)
+  }
+
+  override fun readText(id: String, index: Double, promise: Promise) = runTask(promise, reader) {
+    section(id, index, true).getString("text").orEmpty()
+  }
+
+  override fun saveReading(id: String, position: String, progress: Double, seconds: Double,
+      promise: Promise) = runTask(promise) {
+    database.saveReading(id, position, progress, seconds)
+    null
+  }
+
   override fun invalidate() {
-    worker.execute { database.close() }
+    // Close SQLite only after both executors have drained.
+    worker.execute {
+      reader.execute {
+        pdfPreviews.close()
+        database.close()
+      }
+      reader.shutdown()
+    }
     worker.shutdown()
     super.invalidate()
   }

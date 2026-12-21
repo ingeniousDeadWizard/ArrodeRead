@@ -8,7 +8,7 @@ export type Theme = {
   dark: boolean;
 };
 
-export const defaultTheme: Theme = {
+const mono: Theme = {
   id: 'mono',
   name: 'Mono',
   background: '#000000',
@@ -18,7 +18,7 @@ export const defaultTheme: Theme = {
   dark: true,
 };
 
-const lavender: Theme = {
+export const defaultTheme: Theme = {
   id: 'lavender',
   name: 'Lavender',
   background: '#19191B',
@@ -30,9 +30,9 @@ const lavender: Theme = {
 
 export const themes: Theme[] = [
   defaultTheme,
-  lavender,
+  mono,
   {
-    ...lavender,
+    ...defaultTheme,
     id: 'charcoal',
     name: 'Charcoal',
     accent: '#FF9800',

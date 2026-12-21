@@ -1,5 +1,13 @@
+import { AppIcon } from '../components/AppIcon';
 import { useEffect, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  BackHandler,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { ActionButton } from '../components/ActionButton';
 import { ArrodeReadLogo } from '../components/ArrodeReadLogo';
 import { Screen } from '../components/Screen';
@@ -8,6 +16,7 @@ import { defaultTheme } from '../theme/themes';
 import catalog from '../documents/NativeBookCatalog';
 import { defaultDiscovery, formats } from '../documents/formats';
 import type { Preferences, ReadingLayout } from './preferences';
+import launcherIcon from './NativeLauncherIcon';
 
 type SettingsScreenProps = {
   current?: Preferences;
@@ -25,6 +34,9 @@ export function SettingsScreen({
     current?.layout ?? 'focus',
   );
   const [saving, setSaving] = useState(false);
+  const [matchAppIcon, setMatchAppIcon] = useState(
+    current?.matchAppIcon ?? true,
+  );
   const [discovery, setDiscovery] = useState(
     current?.discovery ?? defaultDiscovery,
   );
@@ -48,6 +60,7 @@ export function SettingsScreen({
     return onConfirm({
       theme: preview,
       layout,
+      matchAppIcon,
       discovery: showDiscovery ? discovery : current?.discovery,
     });
   }
@@ -65,9 +78,27 @@ export function SettingsScreen({
         <ThemePicker theme={preview} onSelect={setPreview} disabled={saving} />
         {current && (
           <>
-            <Text style={[styles.caption, { color: preview.text }]}>
-              Continue Reading
-            </Text>
+            {launcherIcon && (
+              <View style={styles.iconSetting}>
+                <Text style={[styles.iconLabel, { color: preview.text }]}>
+                  Match app icon to theme
+                </Text>
+                <Switch
+                  accessibilityLabel="Match app icon to theme"
+                  disabled={saving}
+                  value={matchAppIcon}
+                  onValueChange={setMatchAppIcon}
+                  trackColor={{ true: preview.accent }}
+                  thumbColor={matchAppIcon ? preview.background : undefined}
+                />
+              </View>
+            )}
+            <View style={styles.caption}>
+              <AppIcon name="reading" theme={preview} size={20} />
+              <Text style={[styles.captionText, { color: preview.text }]}>
+                Continue Reading
+              </Text>
+            </View>
             <View
               style={styles.choices}
               accessibilityRole="radiogroup"
@@ -109,9 +140,12 @@ export function SettingsScreen({
         )}
         {showDiscovery && (
           <>
-            <Text style={[styles.caption, { color: preview.text }]}>
-              Document discovery
-            </Text>
+            <View style={styles.caption}>
+              <AppIcon name="documents" theme={preview} size={20} />
+              <Text style={[styles.captionText, { color: preview.text }]}>
+                Document discovery
+              </Text>
+            </View>
             <View style={styles.formats}>
               {formats.map(format => {
                 const checked = discovery.includes(format);
@@ -138,13 +172,22 @@ export function SettingsScreen({
                       },
                     ]}
                   >
+                    <View style={styles.checkSlot}>
+                      {checked && (
+                        <AppIcon
+                          name="check"
+                          theme={preview}
+                          size={16}
+                          inverted
+                        />
+                      )}
+                    </View>
                     <Text
                       style={[
                         styles.label,
                         { color: checked ? preview.background : preview.text },
                       ]}
                     >
-                      {checked ? '✓ ' : ''}
                       {format}
                     </Text>
                   </Pressable>
@@ -185,7 +228,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 22,
   },
-  caption: { fontSize: 16, marginTop: 24, marginBottom: 12 },
+  caption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 24,
+    marginBottom: 12,
+  },
+  captionText: { fontSize: 16 },
+  iconSetting: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    maxWidth: 288,
+    minHeight: 48,
+    marginTop: 12,
+  },
+  iconLabel: { flex: 1, fontSize: 16 },
   choices: { flexDirection: 'row', width: '100%', maxWidth: 288, gap: 8 },
   choice: {
     flex: 1,
@@ -202,7 +261,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  checkSlot: { width: 16, height: 16 },
   format: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     minHeight: 48,
     justifyContent: 'center',
     borderRadius: 12,

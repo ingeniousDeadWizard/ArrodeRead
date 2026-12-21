@@ -1,0 +1,200 @@
+import { memo, useMemo, useRef, useEffect } from 'react';
+import { Image, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import type { BookSection, BookSpan } from '../documents/NativeBookCatalog';
+import type { Theme } from '../theme/themes';
+import type { ReaderPreferences, Mark } from './preferences';
+import { location } from './location';
+import { textRuns, type Line, type Passage } from './passages';
+
+type Props = {
+  section: BookSection;
+  index: number;
+  theme: Theme;
+  settings: ReaderPreferences;
+  font?: string;
+  marks: Mark[];
+  width: number;
+  lines: Map<number, Line[]>;
+  onMeasured: () => void;
+  link: (target: string) => void;
+  annotate: (passage: Passage) => void;
+};
+
+export const BookText = memo(function TextSection({
+  section,
+  index,
+  theme,
+  settings: p,
+  font,
+  marks,
+  width,
+  lines,
+  onMeasured,
+  link,
+  annotate,
+}: Props) {
+  const text = section.text ?? '';
+  const blocks = useMemo(() => {
+    const spans: BookSpan[] = [...(section.spans ?? [])];
+    for (const mark of marks) {
+      if (
+        mark.quote &&
+        mark.color &&
+        location(mark.position).index === index &&
+        text.startsWith(mark.quote, mark.start)
+      ) {
+        spans.push({
+          kind: 'highlight',
+          start: mark.start,
+          end: mark.start + mark.quote.length,
+          value: mark.color,
+        });
+      }
+    }
+    return textRuns(text, spans);
+  }, [section, index, marks, text]);
+  const metrics = useRef(new Map<number, { y: number; lines: Line[] }>());
+  function record(start: number, partial: { y?: number; lines?: Line[] }) {
+    const current = metrics.current.get(start) ?? { y: 0, lines: [] };
+    metrics.current.set(start, { ...current, ...partial });
+  }
+  function publish() {
+    const measured: Line[] = [];
+    for (const b of blocks) {
+      const row = metrics.current.get(b.start);
+      if (!row) continue;
+      if (!row.lines.length) measured.push({ start: b.start, y: row.y });
+      for (const line of row.lines)
+        measured.push({ start: line.start, y: row.y + line.y });
+    }
+    lines.set(index, measured);
+    onMeasured();
+  }
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      lines.delete(index);
+    },
+    [index, lines],
+  );
+  function schedule() {
+    if (!timer.current)
+      timer.current = setTimeout(() => {
+        timer.current = undefined;
+        publish();
+      }, 0);
+  }
+  return (
+    <View style={[styles.section, { paddingHorizontal: p.margin }]}>
+      {blocks.map(({ start, end, runs }) => {
+        const image = runs
+          .find(r => r.styles.some(s => s.kind === 'image'))
+          ?.styles.find(s => s.kind === 'image');
+        const tags = runs[0]?.styles ?? [];
+        const heading = tags.some(s => s.kind === 'heading');
+        const style: TextStyle = {
+          color: theme.text,
+          fontFamily: p.font === 'custom' ? font : p.font,
+          fontSize: heading ? p.size * 1.25 : p.size,
+          lineHeight: p.size * p.spacing * (heading ? 1.25 : 1),
+          marginBottom: p.paragraph,
+          textAlign: tags.some(s => s.kind === 'center') ? 'center' : p.align,
+          fontWeight: heading ? 'bold' : 'normal',
+        };
+        const passage = { index, start, text: text.slice(start, end) };
+        return (
+          <View
+            key={start}
+            onLayout={e => {
+              record(start, { y: e.nativeEvent.layout.y });
+              schedule();
+            }}
+          >
+            {image?.value && (
+              <Image
+                source={{ uri: image.value }}
+                resizeMode="contain"
+                style={{
+                  width: width - p.margin * 2,
+                  height: Math.min(width, 440),
+                }}
+              />
+            )}
+            {!image && (
+              <Text
+                style={style}
+                selectable
+                onLongPress={() => annotate(passage)}
+                onTextLayout={e => {
+                  let cursor = start;
+                  record(start, {
+                    lines: e.nativeEvent.lines.map(row => {
+                      const line = { start: cursor, y: row.y };
+                      cursor += row.text.length;
+                      return line;
+                    }),
+                  });
+                  schedule();
+                }}
+              >
+                {runs.length === 1 && !runs[0].styles.length
+                  ? runs[0].text
+                  : runs.map(run => {
+                      if (!run.styles.length) return run.text;
+                      const span: {
+                        -readonly [K in keyof TextStyle]: TextStyle[K];
+                      } = {};
+                      let target: string | undefined;
+                      for (const tag of run.styles) {
+                        switch (tag.kind) {
+                          case 'bold':
+                            span.fontWeight = 'bold';
+                            break;
+                          case 'italic':
+                          case 'quote':
+                            span.fontStyle = 'italic';
+                            break;
+                          case 'underline':
+                            span.textDecorationLine = 'underline';
+                            break;
+                          case 'strike':
+                            span.textDecorationLine = 'line-through';
+                            break;
+                          case 'small':
+                          case 'sup':
+                            span.fontSize = p.size * 0.8;
+                            break;
+                          case 'link':
+                            target = tag.value;
+                            span.color = theme.accent;
+                            span.textDecorationLine = 'underline';
+                            break;
+                          case 'highlight':
+                            span.backgroundColor = tag.value;
+                            span.color = '#171717';
+                            break;
+                        }
+                      }
+                      return (
+                        <Text
+                          key={run.from}
+                          style={span}
+                          onPress={target ? () => link(target) : undefined}
+                        >
+                          {run.text.replace(/\uFFFC/g, '')}
+                        </Text>
+                      );
+                    })}
+              </Text>
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  section: { paddingVertical: 12 },
+});

@@ -1,10 +1,13 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { AppIcon } from './AppIcon';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
   BackHandler,
   Easing,
+  type GestureResponderEvent,
   Keyboard,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,10 +16,16 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActionButton } from './ActionButton';
+import { collectionNames, type Collection } from '../library/collections';
+import catalog from '../documents/NativeBookCatalog';
+import { UndoBookmark } from './UndoBookmark';
+import type { Notice } from './useNotice';
 import type { Theme } from '../theme/themes';
 
 type Navigation = {
+  collection?: Collection;
+  onCollection?: (collection: Collection) => void;
+  onLibraryBack?: () => boolean;
   theme: Theme;
   onSettings: () => void;
 } & (
@@ -25,30 +34,69 @@ type Navigation = {
 );
 
 type SidebarProps = Navigation & {
-  message?: string;
+  notice?: Notice;
   children: (menuButton: ReactNode) => ReactNode;
 };
 
+function backgroundTaps(notice: Notice) {
+  let start: { x: number; y: number } | undefined;
+
+  function cancel() {
+    start = undefined;
+  }
+
+  function checkMovement({ nativeEvent }: GestureResponderEvent) {
+    if (!start) return;
+    const { pageX, pageY, touches } = nativeEvent;
+    if (
+      touches.length > 1 ||
+      Math.hypot(pageX - start.x, pageY - start.y) > 8
+    ) {
+      cancel();
+    }
+  }
+
+  return {
+    // Buttons and inputs get first choice. Observe unclaimed touches without
+    // taking the responder away from scrolling, swiping or pull-to-refresh.
+    onStartShouldSetResponder({ nativeEvent }: GestureResponderEvent) {
+      const { pageX, pageY, touches } = nativeEvent;
+      start = touches.length === 1 ? { x: pageX, y: pageY } : undefined;
+      return false;
+    },
+    onTouchMove: checkMovement,
+    onTouchCancel: cancel,
+    onTouchEnd(event: GestureResponderEvent) {
+      checkMovement(event);
+      if (start && event.nativeEvent.touches.length === 0) notice.dismiss();
+      cancel();
+    },
+  };
+}
+
 export function SidebarLayout({
   children,
-  message,
+  notice,
   ...navigation
 }: SidebarProps) {
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
-  const onBack =
-    navigation.current === 'documents' ? navigation.onLibrary : undefined;
+  const taps = useMemo(() => notice && backgroundTaps(notice), [notice]);
   useEffect(() => {
+    const onBack =
+      navigation.current === 'documents'
+        ? () => {
+            navigation.onLibrary();
+            return true;
+          }
+        : navigation.onLibraryBack;
     if (open || !onBack) return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
-      () => {
-        onBack();
-        return true;
-      },
+      onBack,
     );
     return () => subscription.remove();
-  }, [open, onBack]);
+  }, [open, navigation]);
 
   const menuButton = (
     <Pressable
@@ -61,26 +109,29 @@ export function SidebarLayout({
       }}
       style={styles.menu}
     >
-      <Text style={[styles.icon, { color: navigation.theme.text }]}>☰</Text>
+      <AppIcon name="menu" theme={navigation.theme} size={28} />
     </Pressable>
   );
 
   return (
     <View style={styles.screen}>
       <View
+        {...taps}
         style={styles.screen}
         pointerEvents={open ? 'none' : 'auto'}
         importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
       >
         {children(menuButton)}
-        {message && !open && (
-          <View
+        <UndoBookmark action={notice?.undo} theme={navigation.theme} />
+        {notice && !open && (
+          <Animated.View
             pointerEvents="none"
             style={[
               styles.notice,
               {
                 bottom: insets.bottom + 16,
                 backgroundColor: navigation.theme.surface,
+                opacity: notice.opacity,
               },
             ]}
           >
@@ -88,9 +139,9 @@ export function SidebarLayout({
               accessibilityLiveRegion="polite"
               style={[styles.message, { color: navigation.theme.text }]}
             >
-              {message}
+              {notice.message}
             </Text>
-          </View>
+          </Animated.View>
         )}
       </View>
       {open && <Sidebar {...navigation} onClose={() => setOpen(false)} />}
@@ -98,8 +149,19 @@ export function SidebarLayout({
   );
 }
 
+type NavKey = Collection | 'documents' | 'settings';
 function Sidebar(props: Navigation & { onClose: () => void }) {
   const { theme, onClose, onSettings } = props;
+  const groups: NavKey[][] = [['library', 'documents']];
+  if (props.onCollection && catalog?.updateBooks) {
+    groups.push(
+      ['reading', 'favorites', 'later', 'finished'],
+      ['shelves', 'create'],
+      ['statistics', 'settings'],
+    );
+  } else {
+    groups.push(['settings']);
+  }
   const progress = useRef(new Animated.Value(0)).current;
   const reduceMotion = useRef(false);
   const width = Math.min(useWindowDimensions().width * 0.8, 340);
@@ -176,25 +238,75 @@ function Sidebar(props: Navigation & { onClose: () => void }) {
             },
           ]}
         >
-          <Text style={[styles.title, { color: theme.text }]}>ArrodeRead</Text>
-          <ActionButton
-            theme={theme}
-            label="Library"
-            onPress={props.current === 'library' ? close : props.onLibrary}
-            secondary={props.current !== 'library'}
-          />
-          <ActionButton
-            theme={theme}
-            label="All Documents"
-            onPress={props.current === 'documents' ? close : props.onDocuments}
-            secondary={props.current !== 'documents'}
-          />
-          <ActionButton
-            theme={theme}
-            label="Settings"
-            onPress={onSettings}
-            secondary
-          />
+          <View style={styles.brand}>
+            <Image
+              source={require('../../assets/logos/ArrodeReadMark.png')}
+              accessible={false}
+              resizeMode="contain"
+              style={[styles.logo, { tintColor: theme.accent }]}
+            />
+            <Text style={[styles.title, { color: theme.text }]}>
+              ArrodeRead
+            </Text>
+          </View>
+          {groups.map(group => (
+            <View
+              key={group[0]}
+              style={[styles.group, { borderColor: theme.surface }]}
+            >
+              {group.map(key => {
+                const label =
+                  key === 'documents'
+                    ? 'All Documents'
+                    : key === 'settings'
+                    ? 'Settings'
+                    : collectionNames[key];
+                const active =
+                  key ===
+                  (props.current === 'documents'
+                    ? 'documents'
+                    : props.collection ?? 'library');
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      if (active) {
+                        close();
+                        return;
+                      }
+                      onClose();
+                      if (key === 'settings') onSettings();
+                      else if (key === 'documents') {
+                        if (props.current === 'library') props.onDocuments();
+                      } else if (
+                        key === 'library' &&
+                        props.current === 'documents'
+                      )
+                        props.onLibrary();
+                      else props.onCollection?.(key);
+                    }}
+                    style={({ pressed }) => [
+                      styles.navItem,
+                      (active || pressed) && { backgroundColor: theme.surface },
+                    ]}
+                  >
+                    <AppIcon name={key} theme={theme} size={26} />
+                    <Text
+                      style={[
+                        styles.navLabel,
+                        { color: active ? theme.accent : theme.text },
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
         </ScrollView>
       </Animated.View>
       <Pressable
@@ -220,8 +332,25 @@ const styles = StyleSheet.create({
   },
   message: { fontSize: 16, lineHeight: 22, textAlign: 'center' },
   menu: { minWidth: 48, minHeight: 48, justifyContent: 'center' },
-  icon: { fontSize: 26 },
-  title: { fontSize: 24, fontWeight: 'bold', marginVertical: 18 },
+  logo: { width: 54, height: 36 },
+  brand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+  },
+  title: { flexShrink: 1, fontSize: 23, fontWeight: 'bold' },
+  group: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
+  navItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 48,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  navLabel: { flex: 1, fontSize: 16, fontWeight: '500' },
   overlay: { ...StyleSheet.absoluteFill, flexDirection: 'row' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.55)' },
   drawer: { gap: 14, paddingRight: 20 },

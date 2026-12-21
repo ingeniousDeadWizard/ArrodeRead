@@ -39,11 +39,12 @@ class BookScanner(private val context: Context) {
     return if (id != null) ContentUris.withAppendedId(files, id).toString() else uri.toString()
   }
 
-  fun forEachBook(formats: Set<String>, visit: (String, String, String) -> Unit) {
+  fun forEachBook(formats: Set<String>, visit: (String, String, String, String) -> Unit) {
     check(access() == "granted")
     if (formats.isEmpty()) return
     require(supported.containsAll(formats))
-    val columns = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
+    val columns = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
     val suffixes = formats.sortedByDescending { it.length }
     val filter = suffixes.joinToString(" OR ", "(", ") AND _size > 0") { "_display_name LIKE ?" }
     val patterns = suffixes.map { "%.${it.lowercase()}" }.toTypedArray()
@@ -53,7 +54,8 @@ class BookScanner(private val context: Context) {
         val name = it.getString(1) ?: continue
         val format = suffixes.firstOrNull { suffix -> name.endsWith(".$suffix", ignoreCase = true) } ?: continue
         val uri = ContentUris.withAppendedId(files, it.getLong(0)).toString()
-        visit(uri, name.dropLast(format.length + 1).trim().ifEmpty { format }, format)
+        val version = "${it.getLong(2)}:${it.getLong(3)}:$format"
+        visit(uri, name.dropLast(format.length + 1).trim().ifEmpty { format }, format, version)
       }
     }
     check(access() == "granted")

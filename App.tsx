@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Screen } from './src/components/Screen';
 import { DocumentsScreen } from './src/documents/DocumentsScreen';
-import catalog, { type CatalogBook } from './src/documents/NativeBookCatalog';
-import { libraryMessages, useBookNotice } from './src/library/useBookNotice';
+import catalog from './src/documents/NativeBookCatalog';
+import type { Collection } from './src/library/collections';
 import { LibraryScreen } from './src/library/LibraryScreen';
 import {
   sampleRecentBooks,
@@ -13,6 +13,7 @@ import {
 } from './src/library/sampleLibrary';
 import { WelcomeScreen } from './src/onboarding/WelcomeScreen';
 import { SettingsScreen } from './src/settings/SettingsScreen';
+import launcherIcon from './src/settings/NativeLauncherIcon';
 import {
   loadPreferences,
   savePreferences,
@@ -22,17 +23,32 @@ import { defaultTheme } from './src/theme/themes';
 
 type Destination = 'loading' | 'welcome' | 'settings' | 'library' | 'documents';
 
+function syncLauncherIcon(
+  { theme, matchAppIcon = true }: Preferences,
+  notifyOnError: boolean,
+) {
+  launcherIcon?.setIcon(matchAppIcon ? theme.id : defaultTheme.id).catch(() => {
+    if (notifyOnError) {
+      Alert.alert(
+        'Couldn’t update the app icon',
+        'Your settings were saved. ArrodeRead will try again next time it opens.',
+      );
+    }
+  });
+}
+
 function ArrodeRead() {
   const [screen, setScreen] = useState<Destination>('loading');
   const [settingsOrigin, setSettingsOrigin] = useState<'library' | 'documents'>(
     'library',
   );
+  const [collection, setCollection] = useState<Collection>('library');
+  function openCollection(next: Collection) {
+    setCollection(next);
+    setScreen('library');
+  }
   const [preferences, setPreferences] = useState<Preferences>();
   const [recent, setRecent] = useState(sampleRecentBooks);
-  const [chosen, setChosen] = useState<CatalogBook[]>([]);
-  const [catalogError, setCatalogError] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const { message, notify } = useBookNotice();
   const [temporary, setTemporary] = useState(false);
 
   useEffect(() => {
@@ -43,6 +59,9 @@ function ArrodeRead() {
         const saved = await loadPreferences();
         if (active) {
           setPreferences(saved);
+          if (saved) {
+            syncLauncherIcon(saved, false);
+          }
           setScreen(saved ? 'library' : 'welcome');
         }
       } catch {
@@ -58,25 +77,6 @@ function ArrodeRead() {
     };
   }, []);
 
-  useEffect(() => {
-    if (screen !== 'library' || !catalog) return;
-    let active = true;
-    catalog
-      .documents(false)
-      .then(books => {
-        if (active) {
-          setChosen(books.filter(book => book.inLibrary));
-          setCatalogError(false);
-        }
-      })
-      .catch(() => {
-        if (active) setCatalogError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [screen]);
-
   function openSettings(origin: 'library' | 'documents') {
     setSettingsOrigin(origin);
     setScreen('settings');
@@ -86,26 +86,12 @@ function ArrodeRead() {
     try {
       await savePreferences(choice);
       setTemporary(false);
+      syncLauncherIcon(choice, true);
     } catch {
       setTemporary(true);
     }
     setPreferences(choice);
     setScreen(settingsOrigin);
-  }
-
-  async function removeBook(book: CatalogBook) {
-    if (!catalog || removing) return;
-    setRemoving(true);
-    notify('');
-    try {
-      await catalog.setInLibrary(book.id, false);
-      setChosen(books => books.filter(item => item.id !== book.id));
-      notify(libraryMessages.removed);
-    } catch {
-      notify(libraryMessages.removeFailed);
-    } finally {
-      setRemoving(false);
-    }
   }
 
   return (
@@ -132,20 +118,18 @@ function ArrodeRead() {
         <DocumentsScreen
           theme={preferences.theme}
           discovery={preferences.discovery}
-          onLibrary={() => setScreen('library')}
+          onLibrary={() => openCollection('library')}
+          onCollection={openCollection}
           onSettings={() => openSettings('documents')}
         />
       )}
       {screen === 'library' && preferences && (
         <LibraryScreen
           preferences={preferences}
+          collection={collection}
+          onCollection={openCollection}
           shelves={catalog ? [] : sampleShelves}
           recent={catalog ? [] : recent}
-          chosen={chosen}
-          onRemove={removeBook}
-          removing={removing}
-          message={message}
-          catalogError={catalogError}
           onDocuments={() => setScreen('documents')}
           onSelect={book => setRecent(books => selectSampleBook(books, book))}
           temporary={temporary}

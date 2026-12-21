@@ -1,18 +1,32 @@
 # ArrodeRead
 
 ArrodeRead is an Android app in development for reading EPUBs and PDFs offline,
-without ads. The goal is to let readers organize a book on multiple shelves
-without duplicating the file, then customize each shelf's layout, background,
-and cover sizes.
+without ads. Keep one copy of a book, place it on several shelves, and
+resume from the same position on any shelf.
 
 **Current status** — Choose a theme on first launch. Open ☰ from Library
 or All Documents to switch screens or change settings. In **All Documents**,
 use **Choose file** for a single EPUB, PDF,
 FB2, FB2.ZIP, or TXT document.
-Search by filename or filter by format. Tap **+ Library** to put a document
-on the home screen. Tap **Remove from Library** on the book or in
-All Documents to take it off the home screen.
+Search by filename, title, or author, or filter by format. Swipe anywhere on
+a row to the right to add a book to Library, or to the left to remove it.
+The row highlights as you drag. Release when **Add** or **Remove** lights
+up, or slide back to cancel. You can also tap **Add to Library** or
+**Remove from Library**. Repeating a swipe shows the current Library status.
+Tap the **Undo** bookmark in the upper-right corner to reverse the latest
+book or shelf edit. Undoing a Library removal restores the book.
+Tap empty space to dismiss a message and its bookmark while keeping the
+change. Messages also disappear automatically.
 The original file stays in place. Moving or deleting it can break access.
+
+The list appears before cover extraction finishes. ArrodeRead checks visible
+documents first and caches thumbnails on the device for All Documents and
+Library. Selected books get larger previews from the original documents.
+The grid keeps the previous thumbnail visible while the new one loads.
+EPUB, FB2, and FB2.ZIP files can provide a title, first author,
+and cover. PDFs use a preview of the first page. TXT files and documents
+without a usable preview show a format label. The filename remains searchable
+even when the embedded title differs.
 
 The Android debug build also offers **Enable discovery** in All Documents.
 On Android 11 and later, this requests broad read and write access to shared
@@ -29,10 +43,63 @@ The scanner reads file details and stores the catalog locally in SQLite.
 The release manifest omits the broad storage permission. Rebuild the
 Android app after changing the native scanner or its format registry.
 
-The default Mono theme pairs a black background with white accents. The logo
-inside the app follows the selected theme. The Android launcher icon stays
-white on black. Book contents, cover extraction, reading progress, and
-custom shelf editing are still in development.
+The default Lavender theme pairs charcoal with lavender accents. The in-app
+logo previews theme changes immediately. The Android launcher icon follows
+the saved theme. Turn off **Match app icon to theme** in Settings to keep the
+Lavender icon.
+
+## Organize your Library
+
+- Tap **⋮** on a cover to view **Book Information**, add a favorite, or
+  choose **To Read**, **Reading Now**, or **Finished**. A book has one
+  reading status and can remain a favorite at any stage.
+- Choose **Add to Bookshelf** to create a shelf or change membership.
+  Open **☰ → Bookshelves** to browse, rename, or delete shelves. Deleting
+  a shelf keeps its books and reading positions.
+- Use **Arrange shelves** to change their order. Inside a shelf, open
+  **Shelf appearance** to choose a wood, linen, solid color, or theme
+  background. Set the number of covers per row or keep automatic sizing.
+  Use **Arrange books**, drag the handles or tap Up and Down, then save.
+  Each shelf remembers its own layout and sorting.
+- Hold a cover, tap other covers, then use **⋮** to edit them together.
+- Search by title, author, or filename. **Sort and layout** saves the sort
+  order and cover count across collections. Earlier installations have
+  no dates for books added before the upgrade, so those ties use title order.
+
+## Read offline
+
+Tap a cover to open the full-screen reader. Scroll vertically across
+chapters or PDF pages. Tap the page to show or hide the controls.
+Android Back or **×** saves your position and returns to the Library.
+The reader also saves periodically and when the app goes into the background.
+**Continue Reading** shows recently opened books in **Reading Now**.
+Use **⋮ → Finished** to mark a book complete. **Reading Statistics** shows
+recent books and reading time. Progress and remaining time are estimates.
+
+- **Reading settings** controls brightness, orientation, keeping the screen
+  awake and the optional progress bar, clock and battery indicator.
+  For text, adjust the typeface, size, alignment, spacing, margins and page
+  colors separately from the Library. Import one TTF or OTF font up to
+  16 MB. Applying a new font replaces the previous local copy.
+- **Contents** jumps to a chapter. EPUBs support basic headings, emphasis,
+  embedded illustrations, local links and a return action for footnotes.
+  Complex publisher CSS and fixed layouts can look different. FB2,
+  FB2.ZIP and UTF-8 TXT use text sections.
+- **Go to page** jumps within a PDF. Pinch, double-tap or use the size
+  controls to zoom. Android renders the pages as images. Text extraction
+  requires Android API 35 or later and a PDF with a readable text layer.
+  Scanned images have no text recognition.
+- **Search in book** returns up to 100 matches. Long press a text paragraph
+  or use **Select text** to choose a passage, copy it, highlight it or add
+  a note. **Look up** shares the chosen text with a compatible app selected
+  through Android. That app may use the internet.
+- **Bookmarks and notes** saves the current spot and lets you revisit,
+  edit or delete entries. Highlights appear inline in text books. PDF
+  excerpts stay in the notes list. ArrodeRead stores these changes locally
+  and leaves original documents untouched.
+
+Large, damaged, encrypted or inaccessible documents may fail to open.
+If file access changes, choose the document again from All Documents.
 
 ## Run on Android
 
@@ -104,9 +171,44 @@ and build and install the app.
 npm run android
 ```
 
+The script launches `MainActivity` directly so the development command works
+with any of the six launcher icons. Switching between the included icons
+requires no rebuild. Adding a new launcher icon requires an Android build.
+
 If a USB device cannot reach Metro, run `adb reverse tcp:8081 tcp:8081` and
 reload the app. See [Running on a device](https://reactnative.dev/docs/running-on-device)
 for more connection troubleshooting.
+
+### 5. Build a standalone test APK
+
+For a 64-bit ARM phone, run the following from the project root.
+
+```bash
+cd android
+./gradlew :app:assembleOffline -PreactNativeArchitectures=arm64-v8a
+adb install -r app/build/outputs/apk/offline/app-offline.apk
+```
+
+The Gradle task bundles the JavaScript and assets so **ArrodeRead Offline
+Test** runs without Metro. The architecture flag limits native code to
+64-bit ARM. Omit the flag for all configured architectures. The first build
+may need an internet connection. The APK uses the local debug certificate
+and a separate application ID, `com.arroderead.offline`. The `-r` option
+updates an existing test installation while retaining its data. Use
+**Choose file** to import books in this variant. The development app and
+its library remain separate.
+
+### Release preparation
+
+The release variant uses manual file selection. Check the final permissions
+against the [all-files access policy](https://support.google.com/googleplay/android-developer/answer/10467955?hl=en)
+and verify [target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en)
+before submission. For a [signed Android App Bundle](https://developer.android.com/studio/publish/app-signing),
+provide `ARRODE_STORE_FILE` (an absolute keystore path), `ARRODE_STORE_PASSWORD`,
+`ARRODE_KEY_ALIAS` and `ARRODE_KEY_PASSWORD` through a secure environment.
+Keep the key and passwords outside the repository. Run
+`./gradlew :app:bundleRelease` in `android/`. Without all four settings
+the release artifact is unsigned. Use the offline APK only for local tests.
 
 ## Project structure
 
@@ -115,12 +217,16 @@ for more connection troubleshooting.
 | [index.js](index.js) | Registers the root component under the name in [app.json](app.json). |
 | [App.tsx](App.tsx) | Restores preferences, selects the current screen, and loads Library selections. |
 | [assets/images/](assets/images/) | Local cover images for the sample books. |
-| [assets/logos/](assets/logos/) | Original artwork and the transparent mark used in the app and launcher. |
+| [assets/backgrounds/](assets/backgrounds/) | Repeating wood and linen shelf textures. |
+| [assets/icons/](assets/icons/) | Two-tone controls and navigation icons. Each 24-unit tile in `artwork.svg` exports to a transparent 120 px PNG. `AppIcon` applies the current theme color. |
+| [assets/logos/](assets/logos/) | Original artwork and the transparent mark used inside the app. |
+| [launcher_mark.xml](android/app/src/main/res/values/launcher_mark.xml) | Scalable book and star outline shared by all six Android launcher icons. |
 | [src/onboarding/](src/onboarding/) | Welcome screen for first-time readers. |
-| [src/settings/](src/settings/) | Shared settings screen and local preference storage. |
-| [src/library/](src/library/) | Selected books, sample layouts, and empty state. |
+| [src/settings/](src/settings/) | Shared settings screen, local preferences, and launcher icon interface. |
+| [src/library/](src/library/) | Collections, bookshelves, book actions, layout preferences, and reading statistics. |
+| [src/reader/](src/reader/) | Text and PDF views, navigation, progress, and resume positions. |
 | [src/documents/](src/documents/) | All Documents, access controls, search, and the native catalog interface. |
-| [Android catalog](android/app/src/main/java/com/arroderead/) | Kotlin module for SQLite storage, shelf membership, and MediaStore discovery. |
+| [Android modules](android/app/src/main/java/com/arroderead/) | Launcher icons, SQLite storage, MediaStore discovery, text extraction, and isolated PDF rendering. |
 | [bookFormats.json](android/app/src/main/assets/bookFormats.json) | File extensions, picker types, and discovery defaults shared by Kotlin and TypeScript. |
 | [src/library/importBook.ts](src/library/importBook.ts) | Requests ongoing access to a selected EPUB or PDF and prepares a reference to the original file. |
 | [src/theme/](src/theme/) | Palettes and theme picker. |

@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppIcon } from '../components/AppIcon';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CatalogBook } from '../documents/NativeBookCatalog';
 import type { Theme } from '../theme/themes';
 
@@ -6,65 +7,174 @@ type Props = {
   books: CatalogBook[];
   columns: number;
   theme: Theme;
-  onRemove: (book: CatalogBook) => void;
-  removing?: boolean;
+  busy: boolean;
+  selected: Set<string>;
+  onOpen: (book: CatalogBook) => void;
+  onSelect: (id: string) => void;
+  onOptions: (book: CatalogBook) => void;
 };
 
 export function SelectedBooks({
   books,
   columns,
   theme,
-  onRemove,
-  removing,
+  busy,
+  selected,
+  onOpen,
+  onSelect,
+  onOptions,
 }: Props) {
-  const gap = 4;
-  const width = (100 - (columns - 1) * gap) / columns;
+  const width = 100 / columns;
   return (
-    <View style={[styles.grid, { columnGap: `${gap}%` }]}>
-      {books.map(book => (
-        <View
-          key={book.id}
-          style={[
-            styles.cover,
-            { backgroundColor: theme.surface, width: `${width}%` },
-          ]}
-        >
-          <Text style={[styles.format, { color: theme.accent }]}>
-            {book.format}
-          </Text>
-          <Text style={[styles.title, { color: theme.text }]} numberOfLines={5}>
-            {book.title}
-          </Text>
-          {!book.available && (
-            <Text style={{ color: theme.text }}>Access unavailable</Text>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${book.title} from Library`}
-            accessibilityHint="Keeps the file in All Documents and on your device"
-            disabled={removing}
-            onPress={() => onRemove(book)}
-            style={({ pressed }) => [
-              styles.remove,
-              (pressed || removing) && styles.dimmed,
-            ]}
-          >
-            <Text style={[styles.label, { color: theme.accent }]}>
-              Remove from Library
-            </Text>
-          </Pressable>
-        </View>
-      ))}
+    <View style={styles.grid}>
+      {books.map(book => {
+        const checked = selected.has(book.id);
+        const selecting = selected.size > 0;
+        const progress =
+          book.readingStatus === 'finished' ? 1 : book.progress ?? 0;
+        return (
+          <View key={book.id} style={[styles.column, { width: `${width}%` }]}>
+            <View style={[styles.artwork, { backgroundColor: theme.surface }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${selecting ? 'Select' : 'Open'} ${
+                  book.title
+                }`}
+                accessibilityHint="Hold to select multiple books"
+                accessibilityState={{ selected: checked }}
+                disabled={busy}
+                onLongPress={() => onSelect(book.id)}
+                onPress={() => (selecting ? onSelect(book.id) : onOpen(book))}
+                style={({ pressed }) => [
+                  StyleSheet.absoluteFill,
+                  styles.center,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {book.coverUri ? (
+                  <Image
+                    source={{ uri: book.coverUri }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                    accessible={false}
+                  />
+                ) : (
+                  <Text style={[styles.format, { color: theme.accent }]}>
+                    {book.format}
+                  </Text>
+                )}
+                {selecting && (
+                  <View
+                    style={[
+                      styles.check,
+                      {
+                        backgroundColor: checked ? theme.accent : theme.surface,
+                      },
+                    ]}
+                  >
+                    {checked && (
+                      <AppIcon name="check" theme={theme} size={18} inverted />
+                    )}
+                  </View>
+                )}
+              </Pressable>
+              {!selecting && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Options for ${book.title}`}
+                  accessibilityHint="View book details and actions"
+                  disabled={busy}
+                  onPress={() => onOptions(book)}
+                  style={styles.options}
+                >
+                  {({ pressed }) => (
+                    <View style={[styles.dots, pressed && styles.pressed]}>
+                      <View style={styles.dot} />
+                      <View style={styles.dot} />
+                      <View style={styles.dot} />
+                    </View>
+                  )}
+                </Pressable>
+              )}
+            </View>
+            {progress > 0 && (
+              <View
+                style={styles.track}
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={`Progress for ${book.title}`}
+                accessibilityValue={{
+                  min: 0,
+                  max: 100,
+                  now: Math.round(progress * 100),
+                }}
+              >
+                <View
+                  style={[
+                    styles.fill,
+                    {
+                      width: `${progress * 100}%`,
+                      backgroundColor: theme.accent,
+                    },
+                  ]}
+                />
+              </View>
+            )}
+          </View>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 20, marginTop: 24 },
-  cover: { minHeight: 210, padding: 16, gap: 18, borderRadius: 12 },
+  grid: {
+    flexDirection: 'row',
+    marginTop: 8,
+  },
+  column: { paddingHorizontal: 4 },
+  artwork: {
+    width: '100%',
+    aspectRatio: 7 / 10,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  center: { justifyContent: 'center', alignItems: 'center' },
   format: { fontSize: 13, fontWeight: 'bold', letterSpacing: 1 },
-  title: { fontSize: 18, fontWeight: '600' },
-  remove: { marginTop: 'auto', minHeight: 48, justifyContent: 'center' },
-  label: { fontWeight: '600', fontSize: 14 },
-  dimmed: { opacity: 0.6 },
+  options: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 48,
+    height: 48,
+    alignItems: 'flex-end',
+    justifyContent: 'flex-end',
+    paddingRight: 12,
+    paddingBottom: 10,
+  },
+  dots: { gap: 2 },
+  dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#aaa' },
+  pressed: { opacity: 0.65 },
+  check: {
+    position: 'absolute',
+    right: 8,
+    top: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderColor: '#888',
+    borderWidth: 1,
+  },
+  fill: { height: 3 },
+  track: {
+    position: 'absolute',
+    bottom: -4,
+    left: 4,
+    right: 4,
+    height: 3,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
 });

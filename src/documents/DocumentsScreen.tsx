@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { AppIcon } from '../components/AppIcon';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
   FlatList,
+  type ListViewToken,
   Pressable,
   StyleSheet,
   Text,
@@ -13,12 +15,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionButton } from '../components/ActionButton';
 import type { Theme } from '../theme/themes';
 import { SidebarLayout } from '../components/SidebarLayout';
+import { DocumentRow } from './DocumentRow';
 import { useDocuments } from './useDocuments';
+import type { Collection } from '../library/collections';
 import type { Format } from './formats';
 
 type Props = {
   theme: Theme;
   onLibrary: () => void;
+  onCollection?: (collection: Collection) => void;
   onSettings: () => void;
   discovery?: Format[];
 };
@@ -26,48 +31,68 @@ type Props = {
 export function DocumentsScreen({
   theme,
   onLibrary,
+  onCollection,
   onSettings,
   discovery,
 }: Props) {
   const {
     books,
+    onViewableItemsChanged,
     supported,
     access,
     busy,
     updating,
     refreshing,
-    message,
+    notice,
     requestAccess,
     chooseFile,
-    toggleLibrary,
+    changeMembership,
     refresh,
   } = useDocuments(discovery);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
+  const [pastFirstRow, setPastFirstRow] = useState(false);
+  const trackVisibleRows = useCallback(
+    (info: { viewableItems: ListViewToken[] }) => {
+      // Anchoring a result while the filters are visible scrolls the header
+      // away when switching to All inserts other books above that result.
+      setPastFirstRow((info.viewableItems[0]?.index ?? 0) > 0);
+      onViewableItemsChanged(info);
+    },
+    [onViewableItemsChanged],
+  );
   const text = { color: theme.text };
   const surface = { backgroundColor: theme.surface };
   const search = query.trim().toLowerCase();
   const visible = books.filter(
     book =>
       (filter === 'All' || book.format === filter) &&
-      book.title.toLowerCase().includes(search),
+      (book.title.toLowerCase().includes(search) ||
+        book.fileTitle?.toLowerCase().includes(search) ||
+        book.author?.toLowerCase().includes(search)),
   );
 
   return (
     <SidebarLayout
       current="documents"
-      message={message}
+      notice={notice}
       theme={theme}
       onLibrary={onLibrary}
+      onCollection={onCollection}
       onSettings={onSettings}
     >
       {menuButton => (
         <SafeAreaView
           style={[styles.screen, { backgroundColor: theme.background }]}
         >
-          <View style={styles.row}>
+          <View style={styles.toolbar}>
             {menuButton}
-            <Text accessibilityRole="header" style={[styles.heading, text]}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.heading, text]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
               All Documents
             </Text>
             <View style={styles.indicator}>
@@ -91,8 +116,11 @@ export function DocumentsScreen({
             }
             overScrollMode="never"
             bounces={false}
-            maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
+            maintainVisibleContentPosition={
+              pastFirstRow ? { minIndexForVisible: 0 } : undefined
+            }
             data={visible}
+            onViewableItemsChanged={trackVisibleRows}
             keyExtractor={book => book.id}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
@@ -102,7 +130,7 @@ export function DocumentsScreen({
                     <Text style={[styles.body, text]}>
                       Find books in shared storage.{' '}
                       {access === 'settings'
-                        ? 'Android grants broad read and write access. ArrodeRead only scans file details on this device.'
+                        ? 'Android grants broad read and write access. ArrodeRead reads book details and creates cover previews on this device.'
                         : 'Allow access to read files on this device.'}{' '}
                       You can also choose files individually.
                     </Text>
@@ -132,14 +160,17 @@ export function DocumentsScreen({
                 </View>
                 {books.length > 0 && (
                   <>
-                    <TextInput
-                      accessibilityLabel="Search documents"
-                      placeholder="Search by title"
-                      placeholderTextColor={theme.text}
-                      value={query}
-                      onChangeText={setQuery}
-                      style={[styles.search, text, surface]}
-                    />
+                    <View style={[styles.searchBar, surface]}>
+                      <AppIcon name="search" theme={theme} size={20} />
+                      <TextInput
+                        accessibilityLabel="Search documents"
+                        placeholder="Search by title or author"
+                        placeholderTextColor={theme.text}
+                        value={query}
+                        onChangeText={setQuery}
+                        style={[styles.search, text]}
+                      />
+                    </View>
                     <View style={styles.row}>
                       {['All', ...supported].map(option => (
                         <Pressable
@@ -168,48 +199,12 @@ export function DocumentsScreen({
               ) : undefined
             }
             renderItem={({ item }) => (
-              <View style={styles.document}>
-                <View style={styles.details}>
-                  <Text style={[styles.label, text]} numberOfLines={3}>
-                    {item.title}
-                  </Text>
-                  <Text style={text}>
-                    {item.format}
-                    {!item.available && ' · Access unavailable'}
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    item.inLibrary
-                      ? `Remove ${item.title} from Library`
-                      : `Add ${item.title} to Library`
-                  }
-                  accessibilityState={{ selected: item.inLibrary }}
-                  disabled={busy || (!item.available && !item.inLibrary)}
-                  onPress={() => toggleLibrary(item)}
-                  style={[styles.membership, surface]}
-                >
-                  {/* Keep the same footprint even when the longer label wraps. */}
-                  <Text
-                    style={[
-                      styles.label,
-                      styles.center,
-                      text,
-                      !item.inLibrary && styles.hidden,
-                    ]}
-                  >
-                    Remove from Library
-                  </Text>
-                  {!item.inLibrary && (
-                    <View style={styles.add}>
-                      <Text style={[styles.label, styles.center, text]}>
-                        + Library
-                      </Text>
-                    </View>
-                  )}
-                </Pressable>
-              </View>
+              <DocumentRow
+                book={item}
+                theme={theme}
+                busy={busy}
+                onMembershipChange={changeMembership}
+              />
             )}
           />
         </SafeAreaView>
@@ -233,45 +228,30 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
-  heading: { flexShrink: 1, fontSize: 24, fontWeight: 'bold' },
-  indicator: { width: 24, height: 24, justifyContent: 'center' },
-  membership: {
-    width: '38%',
-    minWidth: 116,
-    minHeight: 56,
-    padding: 8,
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heading: { flex: 1, fontSize: 24, fontWeight: 'bold' },
+  indicator: {
+    width: 76,
+    height: 48,
+    overflow: 'hidden',
     justifyContent: 'center',
-    borderRadius: 12,
-  },
-  center: { textAlign: 'center' },
-  hidden: { opacity: 0 },
-  add: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   header: { paddingVertical: 18, gap: 14 },
   body: { fontSize: 16, lineHeight: 23 },
   prompt: { padding: 16, gap: 14, borderRadius: 16 },
-  search: {
-    fontSize: 16,
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderRadius: 12,
-    minHeight: 48,
-    paddingHorizontal: 14,
+    paddingLeft: 14,
+    gap: 8,
   },
+  search: { flex: 1, fontSize: 16, minHeight: 48, paddingRight: 14 },
   filter: {
     paddingHorizontal: 14,
     minHeight: 48,
     justifyContent: 'center',
     borderRadius: 12,
   },
-  document: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 12,
-  },
-  details: { flex: 1, minWidth: 125, gap: 6 },
   label: { fontWeight: '600', fontSize: 16 },
 });

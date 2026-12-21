@@ -1,6 +1,7 @@
 package com.arroderead
 
 import android.app.Application
+import android.os.Process
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -14,13 +15,14 @@ class MainApplication : Application(), ReactApplication {
       context = applicationContext,
       packageList =
         PackageList(this).packages.apply {
-          add(BookCatalogPackage())
+          add(ArrodeReadPackage())
         },
     )
   }
 
   override fun onCreate() {
     super.onCreate()
-    loadReactNative(this)
+    // The isolated PDF service has a separate UID and needs no React runtime.
+    if (Process.myUid() == applicationInfo.uid) loadReactNative(this)
   }
 }
