@@ -1,6 +1,13 @@
 import type { BookSpan } from '../documents/NativeBookCatalog';
 
-export type Passage = { index: number; start: number; text: string };
+export type Box = [number, number, number, number];
+export type Passage = {
+  index: number;
+  start: number;
+  text: string;
+  boxes?: Box[];
+};
+export type Selection = Passage & { anchor: number };
 export type Line = { start: number; y: number };
 
 export function positionFor(index: number, start = 0) {

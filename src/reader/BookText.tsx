@@ -21,6 +21,7 @@ type Props = {
   settings: ReaderPreferences;
   font?: string;
   marks: Mark[];
+  edit: (mark: Mark) => void;
   width: number;
   lines: Map<number, Line[]>;
   onMeasured: () => void;
@@ -35,6 +36,7 @@ export const BookText = memo(function TextSection({
   settings: p,
   font,
   marks,
+  edit,
   width,
   lines,
   onMeasured,
@@ -47,15 +49,15 @@ export const BookText = memo(function TextSection({
     for (const mark of marks) {
       if (
         mark.quote &&
-        (mark.color || mark.kind === 'underline') &&
+        !mark.boxes &&
         location(mark.position).index === index &&
         text.startsWith(mark.quote, mark.start)
       ) {
         spans.push({
-          kind: mark.kind === 'underline' ? 'underline' : 'highlight',
+          kind: mark.color ? 'highlight' : 'underline',
           start: mark.start,
           end: mark.start + mark.quote.length,
-          value: mark.color,
+          value: mark.id,
         });
       }
     }
@@ -158,6 +160,7 @@ export const BookText = memo(function TextSection({
                       const span: {
                         -readonly [K in keyof TextStyle]: TextStyle[K];
                       } = {};
+                      let marked: Mark | undefined;
                       let target: string | undefined;
                       for (const tag of run.styles) {
                         switch (tag.kind) {
@@ -169,6 +172,8 @@ export const BookText = memo(function TextSection({
                             span.fontStyle = 'italic';
                             break;
                           case 'underline':
+                            marked =
+                              marks.find(m => m.id === tag.value) ?? marked;
                             span.textDecorationLine = 'underline';
                             break;
                           case 'strike':
@@ -184,7 +189,8 @@ export const BookText = memo(function TextSection({
                             span.textDecorationLine = 'underline';
                             break;
                           case 'highlight':
-                            span.backgroundColor = tag.value;
+                            marked = marks.find(m => m.id === tag.value);
+                            span.backgroundColor = marked?.color;
                             span.color = '#171717';
                             break;
                         }
@@ -193,7 +199,16 @@ export const BookText = memo(function TextSection({
                         <Text
                           key={run.from}
                           style={span}
-                          onPress={target ? () => link(target) : undefined}
+                          accessibilityLabel={
+                            marked ? 'Edit marked text' : undefined
+                          }
+                          onPress={
+                            marked
+                              ? () => edit(marked!)
+                              : target
+                              ? () => link(target)
+                              : undefined
+                          }
                         >
                           {run.text.replace(/\uFFFC/g, '')}
                         </Text>

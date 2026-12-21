@@ -1,7 +1,15 @@
 import { QuickPress } from '../components/QuickPress';
 import { AppIcon, type IconName } from '../components/AppIcon';
-import type { ReactNode } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, type ReactNode } from 'react';
+import {
+  Animated,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useAnimatedValue,
+  View,
+} from 'react-native';
 import type { Theme } from '../theme/themes';
 
 type SheetProps = {
@@ -11,6 +19,8 @@ type SheetProps = {
   close: () => void;
   cancelLabel?: string;
   locked?: boolean;
+  preview?: boolean;
+  onInteraction?: () => void;
 };
 
 export function LibrarySheet({
@@ -20,16 +30,36 @@ export function LibrarySheet({
   close,
   cancelLabel = 'Cancel',
   locked = false,
+  preview,
+  onInteraction,
 }: SheetProps) {
+  const opacity = useAnimatedValue(1);
+  useEffect(() => {
+    if (preview === undefined) return;
+    const animation = Animated.timing(opacity, {
+      toValue: preview ? 0.35 : 1,
+      duration: 160,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [opacity, preview]);
+
   return (
     <Modal transparent animationType="fade" onRequestClose={close}>
-      <View style={styles.overlay}>
+      <Animated.View
+        style={[styles.overlay, { opacity }]}
+        needsOffscreenAlphaCompositing={preview !== undefined}
+      >
         <QuickPress
           accessible={false}
           style={StyleSheet.absoluteFill}
           onPress={close}
         />
-        <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+        <View
+          style={[styles.sheet, { backgroundColor: theme.surface }]}
+          onTouchStart={onInteraction}
+        >
           <ScrollView
             keyboardShouldPersistTaps="handled"
             scrollEnabled={!locked}
@@ -45,7 +75,7 @@ export function LibrarySheet({
           </ScrollView>
           <MenuRow theme={theme} label={cancelLabel} onPress={close} accent />
         </View>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }

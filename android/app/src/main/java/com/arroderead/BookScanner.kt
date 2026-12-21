@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
+import java.io.File
 import org.json.JSONObject
 
 class BookScanner(private val context: Context) {
@@ -39,12 +41,31 @@ class BookScanner(private val context: Context) {
     return if (id != null) ContentUris.withAppendedId(files, id).toString() else uri.toString()
   }
 
-  fun forEachBook(formats: Set<String>, visit: (String, String, String, String) -> Unit) {
+  data class FileInfo(val folder: String?, val bytes: Long?, val added: Long)
+
+  // A picker grant exposes a single document. Only use a path when the
+  // local storage provider exposes one in its document ID.
+  fun pickedInfo(uri: Uri, added: Long = System.currentTimeMillis()): FileInfo {
+    val size = runCatching {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0).takeIf { bytes -> bytes >= 0 } else null
+      }
+    }.getOrNull()
+    val folder = if (uri.authority == "com.android.externalstorage.documents") {
+      uri.lastPathSegment?.substringAfter(':')?.substringBeforeLast('/', "")?.ifEmpty { "/" }
+    } else null
+    return FileInfo(folder, size, added)
+  }
+
+  @Suppress("DEPRECATION")
+  fun forEachBook(formats: Set<String>, visit: (String, String, String, String, FileInfo) -> Unit) {
     check(access() == "granted")
     if (formats.isEmpty()) return
     require(supported.containsAll(formats))
     val columns = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-        MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
+        MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED,
+        MediaStore.MediaColumns.DATE_ADDED,
+        if (Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA)
     val suffixes = formats.sortedByDescending { it.length }
     val filter = suffixes.joinToString(" OR ", "(", ") AND _size > 0") { "_display_name LIKE ?" }
     val patterns = suffixes.map { "%.${it.lowercase()}" }.toTypedArray()
@@ -55,7 +76,11 @@ class BookScanner(private val context: Context) {
         val format = suffixes.firstOrNull { suffix -> name.endsWith(".$suffix", ignoreCase = true) } ?: continue
         val uri = ContentUris.withAppendedId(files, it.getLong(0)).toString()
         val version = "${it.getLong(2)}:${it.getLong(3)}:$format"
-        visit(uri, name.dropLast(format.length + 1).trim().ifEmpty { format }, format, version)
+        val path = it.getString(5)
+        val folder = if (Build.VERSION.SDK_INT >= 29) path?.trimEnd('/')?.ifEmpty { "/" }
+            else path?.let { file -> File(file).parent }
+        val info = FileInfo(folder, it.getLong(2), it.getLong(4) * 1000L)
+        visit(uri, name.dropLast(format.length + 1).trim().ifEmpty { format }, format, version, info)
       }
     }
     check(access() == "granted")

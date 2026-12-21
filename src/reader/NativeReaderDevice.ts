@@ -10,9 +10,11 @@ export type SelectionAction = {
   start: number;
   text: string;
   action: string;
+  anchor: number;
 };
 export interface Spec extends TurboModule {
   readonly onSelection: CodegenTypes.EventEmitter<SelectionAction>;
+  dismissSelection(): void;
   bindSelection(
     tag: number,
     bookId: string,

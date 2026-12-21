@@ -8,7 +8,8 @@ import type { Theme } from '../theme/themes';
 import { LibrarySheet, MenuRow } from '../library/LibrarySheet';
 import device from './NativeReaderDevice';
 import { findMatches, positionFor, type Passage } from './passages';
-import { labels, type Mark } from './marks';
+import type { Pagination } from './pagination';
+import { labels, shades, createMark, type Mark } from './marks';
 
 type Common = {
   theme: Theme;
@@ -17,7 +18,18 @@ type Common = {
 };
 type BookProps = Common & { book: CatalogBook; section: BookSection };
 
-export function Contents({ theme, book, section, go, close }: BookProps) {
+export function Contents({
+  theme,
+  book,
+  section,
+  go,
+  close,
+  pagination,
+  bookmarks,
+}: BookProps & {
+  pagination: Pagination;
+  bookmarks: Mark[];
+}) {
   const [number, setNumber] = useState('');
   const [filter, setFilter] = useState('');
   const [limit, setLimit] = useState(50);
@@ -30,24 +42,44 @@ export function Contents({ theme, book, section, go, close }: BookProps) {
   return (
     <LibrarySheet
       theme={theme}
-      title={pdf ? 'Go to page' : 'Contents'}
+      title={pdf ? 'Go to page' : 'Chapters and pages'}
       close={close}
     >
       <TextInput
-        accessibilityLabel={pdf ? 'Page number' : 'Part number'}
+        accessibilityLabel="Page number"
         keyboardType="number-pad"
         value={number}
         onChangeText={setNumber}
-        placeholder={`1–${section.count}`}
+        placeholder={`Page 1–${pagination.total}`}
         placeholderTextColor={theme.text}
         style={[styles.input, color]}
       />
       <MenuRow
         label="Go"
         theme={theme}
-        disabled={!Number.isInteger(n) || n < 1 || n > section.count}
-        onPress={() => go(positionFor(n - 1))}
+        disabled={!Number.isInteger(n) || n < 1 || n > pagination.total}
+        onPress={() => go(pagination.position(n))}
       />
+      {bookmarks.length > 0 && (
+        <Text style={[styles.group, { color: theme.accent }]}>Bookmarks</Text>
+      )}
+      {bookmarks.map((mark, i) => (
+        <MenuRow
+          key={mark.id}
+          theme={theme}
+          label={
+            mark.note ||
+            'Bookmark ' +
+              (bookmarks.length - i) +
+              ' · Page ' +
+              pagination.at(mark.position).page
+          }
+          onPress={() => go(mark.position)}
+        />
+      ))}
+      {choices.length > 0 && (
+        <Text style={[styles.group, { color: theme.accent }]}>Chapters</Text>
+      )}
       {section.headings && section.headings.length > 10 && (
         <TextInput
           style={[styles.input, color]}
@@ -178,74 +210,63 @@ export function MarkList({
   close,
   go,
   edit,
-  create,
-}: Common & { marks: Mark[]; edit: (mark: Mark) => void; create: () => void }) {
+}: Common & { marks: Mark[]; edit: (mark: Mark) => void }) {
   return (
-    <LibrarySheet title="Bookmarks and notes" theme={theme} close={close}>
-      <MenuRow
-        theme={theme}
-        label="Bookmark this spot"
-        icon="later"
-        onPress={create}
-        accent
-      />
-      {(['bookmark', 'quote', 'highlight', 'underline', 'note'] as const).map(
-        kind => {
-          const group = marks.filter(m => m.kind === kind);
-          if (!group.length) return null;
-          return (
-            <View key={kind}>
-              <Text
-                accessibilityRole="header"
-                style={[styles.group, { color: theme.accent }]}
-              >
-                {labels[kind]}s
-              </Text>
-              {group.map((mark, i) => (
-                <View
-                  key={mark.id}
-                  style={[styles.row, { borderColor: theme.background }]}
-                >
-                  <View style={styles.flex}>
-                    <MenuRow
-                      theme={theme}
-                      label={
-                        mark.note ||
-                        mark.quote.slice(0, 88) ||
-                        labels[kind] + ' ' + (group.length - i)
-                      }
-                      onPress={() => go(mark.position)}
-                    />
-                    {mark.color !== '' && (
-                      <View
-                        style={[styles.stripe, { backgroundColor: mark.color }]}
-                      />
-                    )}
-                  </View>
-                  <View style={styles.edit}>
-                    <MenuRow
-                      label="Edit"
-                      accessibilityLabel={'Edit ' + kind + ' ' + (i + 1)}
-                      theme={theme}
-                      onPress={() => edit(mark)}
-                    />
-                  </View>
-                </View>
-              ))}
-            </View>
-          );
-        },
+    <LibrarySheet title="Highlights and notes" theme={theme} close={close}>
+      {!marks.length && (
+        <Text style={{ color: theme.text }}>
+          Hold a word and choose a color to save it in Quotes.
+        </Text>
       )}
+      {(['quote', 'underline', 'note'] as const).map(kind => {
+        const group = marks.filter(m => m.kind === kind);
+        if (!group.length) return null;
+        return (
+          <View key={kind}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.group, { color: theme.accent }]}
+            >
+              {kind === 'quote' ? 'Highlights' : labels[kind] + 's'}
+            </Text>
+            {group.map((mark, i) => (
+              <View
+                key={mark.id}
+                style={[styles.row, { borderColor: theme.background }]}
+              >
+                <View style={styles.flex}>
+                  <MenuRow
+                    theme={theme}
+                    label={
+                      mark.note ||
+                      mark.quote.slice(0, 88) ||
+                      labels[kind] + ' ' + (group.length - i)
+                    }
+                    onPress={() => go(mark.position)}
+                  />
+                  {mark.color !== '' && (
+                    <View
+                      style={[styles.stripe, { backgroundColor: mark.color }]}
+                    />
+                  )}
+                </View>
+                <View style={styles.edit}>
+                  <MenuRow
+                    label="Edit"
+                    accessibilityLabel={'Edit ' + kind + ' ' + (i + 1)}
+                    theme={theme}
+                    onPress={() => edit(mark)}
+                  />
+                </View>
+              </View>
+            ))}
+          </View>
+        );
+      })}
     </LibrarySheet>
   );
 }
 
-const shades = [
-  ['Yellow', '#F7DB77'],
-  ['Mint', '#99DEC2'],
-  ['Rose', '#F9B6C7'],
-  ['Blue', '#A9D5FF'],
-];
 export function MarkEditor({
   theme,
   close,
@@ -266,22 +287,17 @@ export function MarkEditor({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const excerpt = passage?.text ?? mark?.quote ?? '';
-  const start = passage?.start ?? mark?.start ?? 0;
-  const kind = mark?.kind ?? (passage ? 'note' : 'bookmark');
+
+  const kind = mark?.kind ?? 'note';
+  const name = kind === 'quote' ? 'highlight' : kind;
   const ink = { color: theme.text };
   async function commit(remove = false) {
     if (busy) return;
     setBusy(true);
     const entry: Mark = {
-      kind,
-      id: mark?.id ?? String(Date.now()),
+      ...(mark ?? createMark('note', position, passage)),
       note: note.trim(),
-      color: excerpt ? color : '',
-      start,
-      quote: excerpt,
-      position: passage
-        ? positionFor(passage.index, start)
-        : mark?.position ?? position,
+      color,
     };
     if (await save(remove ? null : entry)) close();
     else {
@@ -300,7 +316,7 @@ export function MarkEditor({
   }
   return (
     <LibrarySheet
-      title={(mark ? 'Edit ' : 'Add ') + kind}
+      title={(mark ? 'Edit ' : 'Add ') + name}
       theme={theme}
       close={close}
     >
@@ -309,15 +325,15 @@ export function MarkEditor({
           <Text style={ink} numberOfLines={5}>
             {excerpt}
           </Text>
-          {(kind === 'highlight' || !!mark?.color) && (
+          {kind === 'quote' && (
             <View style={styles.colors}>
-              {shades.map(([name, tint]) => (
+              {shades.map(([shadeName, tint]) => (
                 <Pressable
-                  key={name}
+                  key={shadeName}
                   accessibilityRole="radio"
-                  accessibilityLabel={name}
+                  accessibilityLabel={shadeName}
                   accessibilityState={{ checked: tint === color }}
-                  onPress={() => setColor(tint === color ? '' : tint)}
+                  onPress={() => setColor(tint)}
                   style={[
                     styles.swatch,
                     {
@@ -365,7 +381,7 @@ export function MarkEditor({
         </Text>
       )}
       <MenuRow
-        label={'Save ' + kind}
+        label={'Save ' + name}
         accent
         theme={theme}
         disabled={busy || (kind === 'note' && !note.trim())}
@@ -373,7 +389,7 @@ export function MarkEditor({
       />
       {mark && (
         <MenuRow
-          label={'Delete ' + kind}
+          label={'Delete ' + name}
           theme={theme}
           disabled={busy}
           onPress={() => commit(true)}

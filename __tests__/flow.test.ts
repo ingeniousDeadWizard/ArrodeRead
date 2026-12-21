@@ -1,3 +1,4 @@
+import { Pagination } from '../src/reader/pagination';
 import { bookmarkAt, restoreY, windowPlan } from '../src/reader/flow';
 
 const pages = [
@@ -42,4 +43,33 @@ test('the final fling uses Android content height even if the measured rows roun
   expect(bookmarkAt(pages, 5, 2595, 600, 3195).progress).toBe(1);
   expect(bookmarkAt(pages, 6, 2595, 600, 3195).progress).toBeLessThan(1);
   expect(bookmarkAt(pages, 5, 2500, 600, 3195).progress).toBeLessThan(1);
+});
+
+test('virtual pages use screen height and measured chapter heights and update after reflow', () => {
+  const pagination = new Pagination(2, false);
+  pagination.measure(0, 1200, 600);
+  expect(pagination.at('0:0.5:flow')).toEqual({
+    page: 2,
+    total: 4,
+    estimated: true,
+  });
+  pagination.measure(1, 1800, 600);
+  expect(pagination.at('1:0:flow')).toEqual({
+    page: 3,
+    total: 5,
+    estimated: false,
+  });
+  expect(pagination.at(pagination.position(4)).page).toBe(4);
+  expect(pagination.progress('1:0:flow', 0.5)).toBeCloseTo(0.4);
+  expect(pagination.seek(0.4)).toBe('1:0.000000:flow');
+  pagination.measure(0, 1800, 600);
+  expect(pagination.at('1:0:flow').total).toBe(6);
+  expect(pagination.at('1:0.95:flow', true).page).toBe(6);
+  const pdf = new Pagination(11, true);
+  pdf.measure(2, 4000, 600);
+  expect(pdf.at('2:0.9:flow')).toEqual({
+    page: 3,
+    total: 11,
+    estimated: false,
+  });
 });

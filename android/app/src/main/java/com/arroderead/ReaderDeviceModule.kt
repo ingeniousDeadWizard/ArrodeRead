@@ -24,6 +24,12 @@ import java.util.concurrent.Executors
 class ReaderDeviceModule(private val app: ReactApplicationContext) : NativeReaderDeviceSpec(app) {
   private val fonts = Executors.newSingleThreadExecutor()
 
+  private var selection = java.lang.ref.WeakReference<android.view.ActionMode>(null)
+
+  override fun dismissSelection() {
+    app.runOnUiQueueThread { selection.get()?.finish() }
+  }
+
   override fun bindSelection(tag: Double, bookId: String, index: Double, start: Double) {
     app.runOnUiQueueThread {
       // A chapter can leave the scrolling window before this UI task runs.
@@ -31,14 +37,17 @@ class ReaderDeviceModule(private val app: ReactApplicationContext) : NativeReade
       val text = runCatching {
         UIManagerHelper.getUIManagerForReactTag(app, id)?.resolveView(id) as? TextView
       }.getOrNull() ?: return@runOnUiQueueThread
-      text.customSelectionActionModeCallback = ReaderSelection(text) { action, offset, value ->
+      text.customSelectionActionModeCallback = ReaderSelection(text) { mode, offset, value, anchor ->
+        if (value.isEmpty() && mode !== selection.get()) return@ReaderSelection
+        if (value.isNotEmpty()) selection = java.lang.ref.WeakReference(mode)
         if (text.id == id && app.hasActiveReactInstance()) {
           emitOnSelection(Arguments.createMap().apply {
             putString("bookId", bookId)
             putDouble("index", index)
             putDouble("start", start + offset)
             putString("text", value)
-            putString("action", action)
+            putString("action", if (value.isEmpty()) "Dismiss" else "Select")
+            putDouble("anchor", anchor)
           })
         }
       }

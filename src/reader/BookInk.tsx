@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { QuickPress } from '../components/QuickPress';
 import type { Theme } from '../theme/themes';
@@ -25,20 +25,23 @@ const colors = [
   '#ED4747',
   '#19191B',
 ];
-type Change = { page: number; stroke: string };
+// Existing PDF keys use the zero-based page. Reflowable blocks have a
+// separate coordinate space, including the optional PDF text view.
+type InkPage = number | `text-${number}`;
+type Change = { page: InkPage; stroke: string };
 type History = { undo: Change[]; redo: Change[] };
-const key = (book: string, page: number) => 'ink-' + book + '-' + page;
+const key = (book: string, page: InkPage) => 'ink-' + book + '-' + page;
 export function useInk(book: string, warn: (message: string) => void) {
   const [drawing, setDrawing] = useState(false);
   const [tool, setTool] = useState('Pen');
   const [shade, setShade] = useState(colors[4]);
   const [weight, setWeight] = useState(3);
   const [history, setHistory] = useState<History>({ undo: [], redo: [] });
-  const [pages, setPages] = useState<Record<number, string[]>>({});
-  const data = useRef<Record<number, string[]>>({});
+  const [pages, setPages] = useState<Partial<Record<InkPage, string[]>>>({});
+  const data = useRef<Partial<Record<InkPage, string[]>>>({});
   const pending = useRef(Promise.resolve());
   const load = useCallback(
-    async (page: number) => {
+    async (page: InkPage) => {
       if (data.current[page]) return;
       try {
         const name = key(book, page);
@@ -54,53 +57,65 @@ export function useInk(book: string, warn: (message: string) => void) {
     },
     [book, warn],
   );
-  function change({ page, stroke }: Change, remove: boolean) {
-    const before = data.current[page];
-    if (!before) return;
-    const paths = remove ? before.slice(0, -1) : [...before, stroke];
-    data.current[page] = paths;
-    setPages({ ...data.current });
-    pending.current = pending.current
-      .then(() =>
-        readerStorage.setMany({ [key(book, page)]: JSON.stringify(paths) }),
-      )
-      .catch(() => warn('Couldn’t save this drawing. Check device storage.'));
-  }
-  function add(page: number, stroke: string) {
-    const item = { page, stroke };
-    change(item, false);
-    setHistory(h => ({ undo: [...h.undo.slice(-99), item], redo: [] }));
-  }
-  function step(back: boolean) {
-    const { undo, redo } = history;
-    const from = back ? undo : redo;
-    const item = from[from.length - 1];
-    if (!item) return;
-    change(item, back);
-    setHistory(
-      back
-        ? { undo: undo.slice(0, -1), redo: [...redo, item] }
-        : { undo: [...undo, item], redo: redo.slice(0, -1) },
-    );
-  }
-  return {
-    pages,
-    load,
-    add,
-    step,
-    history,
-    tool,
-    setTool,
-    shade,
-    setShade,
-    weight,
-    setWeight,
-    drawing,
-    setDrawing,
-  };
+  const change = useCallback(
+    ({ page, stroke }: Change, remove: boolean) => {
+      const before = data.current[page];
+      if (!before) return;
+      const paths = remove ? before.slice(0, -1) : [...before, stroke];
+      data.current[page] = paths;
+      setPages({ ...data.current });
+      pending.current = pending.current
+        .then(() =>
+          readerStorage.setMany({ [key(book, page)]: JSON.stringify(paths) }),
+        )
+        .catch(() => warn('Couldn’t save this drawing. Check device storage.'));
+    },
+    [book, warn],
+  );
+  const add = useCallback(
+    (page: InkPage, stroke: string) => {
+      const item = { page, stroke };
+      change(item, false);
+      setHistory(h => ({ undo: [...h.undo.slice(-99), item], redo: [] }));
+    },
+    [change],
+  );
+  const step = useCallback(
+    (back: boolean) => {
+      const { undo, redo } = history;
+      const from = back ? undo : redo;
+      const item = from[from.length - 1];
+      if (!item) return;
+      change(item, back);
+      setHistory(
+        back
+          ? { undo: undo.slice(0, -1), redo: [...redo, item] }
+          : { undo: [...undo, item], redo: redo.slice(0, -1) },
+      );
+    },
+    [change, history],
+  );
+  return useMemo(
+    () => ({
+      pages,
+      load,
+      add,
+      step,
+      history,
+      tool,
+      setTool,
+      shade,
+      setShade,
+      weight,
+      setWeight,
+      drawing,
+      setDrawing,
+    }),
+    [pages, load, add, step, history, tool, shade, weight, drawing],
+  );
 }
 type Ink = ReturnType<typeof useInk>;
-export function InkLayer({ ink, page }: { ink: Ink; page: number }) {
+export function InkLayer({ ink, page }: { ink: Ink; page: InkPage }) {
   const { load } = ink;
   useEffect(() => {
     if (device?.bindSelection) load(page);

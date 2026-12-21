@@ -84,17 +84,19 @@ test('filtering and sorting 5000 library entries respects shelf boundaries', () 
   expect(result[2499].id).toBe('0');
 });
 
-test('bookmark, quote, highlight and note remain distinct across restarts', () => {
+test('highlights and quotes merge across restarts and stay separate from bookmarks and notes', () => {
   const bookmark = createMark('bookmark', '2:0.4:flow:11');
   const passage = { index: 2, start: 11, text: 'example' };
   const quote = createMark('quote', '', passage);
-  const saved = [
-    bookmark,
-    quote,
-    createMark('highlight', '', passage),
-    createMark('note', '', passage),
-  ];
+  const saved = [bookmark, quote, createMark('note', '', passage)];
   expect(decodeMarks(JSON.stringify(saved))).toEqual(saved);
+  const merged = decodeMarks(
+    JSON.stringify([
+      { ...quote, color: '' },
+      { ...quote, kind: 'highlight', color: '#99DEC2' },
+    ]),
+  );
+  expect(merged).toEqual([{ ...quote, color: '#99DEC2' }]);
   expect(atBookmark(bookmark, '2:0.49:flow:11', false)).toBe(true);
   expect(atBookmark(bookmark, '2:0.49:flow:121', false)).toBe(false);
   expect(atBookmark(bookmark, '2:0.99:flow', true)).toBe(true);

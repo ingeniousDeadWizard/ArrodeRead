@@ -75,6 +75,7 @@ class BookCatalogModule(private val context: ReactApplicationContext) : NativeBo
 
   override fun documents(scan: Boolean, promise: Promise) = runTask(promise) {
     if (scan) database.refresh(scanner, scanner.defaults)
+    database.backfillPicked(scanner)
     val readableUri = readableUris()
     val result = Arguments.createArray()
     database.list().use { rows ->
@@ -92,6 +93,9 @@ class BookCatalogModule(private val context: ReactApplicationContext) : NativeBo
           putBoolean("inLibrary", book.selected)
           putBoolean("favorite", book.favorite)
           putString("readingStatus", book.status)
+          book.folder?.let { putString("folder", it) }
+          book.bytes?.let { putDouble("fileSize", it) }
+          putDouble("fileAddedAt", book.fileAdded)
           putDouble("addedAt", book.addedAt)
           putDouble("openedAt", book.openedAt)
           putDouble("readSeconds", book.seconds)
@@ -141,7 +145,8 @@ class BookCatalogModule(private val context: ReactApplicationContext) : NativeBo
   override fun addFile(uri: String, bookmark: String, title: String, format: String, promise: Promise) =
       runTask(promise) {
         require(format in scanner.supported)
-        database.addFile(scanner.keyFor(Uri.parse(uri)), uri, bookmark, title, format)
+        val picked = Uri.parse(uri)
+        database.addFile(scanner.keyFor(picked), uri, bookmark, title, format, scanner.pickedInfo(picked))
         null
       }
 
@@ -182,12 +187,26 @@ class BookCatalogModule(private val context: ReactApplicationContext) : NativeBo
     null
   }
 
-  private fun section(id: String, index: Double, textOnly: Boolean) : com.facebook.react.bridge.WritableMap {
+  private fun source(id: String): Pair<BookRow, Uri> {
     val row = database.list(id).use {
       check(it.moveToFirst())
       BookRow(it)
     }
     val uri = Uri.parse(checkNotNull(readableUris()(row)))
+    return row to uri
+  }
+
+  override fun selectPdf(id: String, index: Double, x1: Double, y1: Double, x2: Double,
+      y2: Double, promise: Promise) = runTask(promise, reader) {
+    val (row, uri) = source(id)
+    require(row.format == "PDF" && index >= 0)
+    val points = doubleArrayOf(x1, y1, x2, y2)
+    require(points.all { it in 0.0..1.0 })
+    checkNotNull(pdfPreviews.render(uri, null, true, index.toInt(), points)).text.orEmpty()
+  }
+
+  private fun section(id: String, index: Double, textOnly: Boolean): com.facebook.react.bridge.WritableMap {
+    val (row, uri) = source(id)
     return bookReader.read(row, uri, index.toInt(), textOnly)
   }
 

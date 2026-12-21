@@ -3,7 +3,7 @@ import { AppState, PermissionsAndroid } from 'react-native';
 import { useCatalogActions } from './useCatalogActions';
 import { importBook } from '../library/importBook';
 import { useCatalogBooks } from './useCatalogBooks';
-import catalog from './NativeBookCatalog';
+import catalog, { type CatalogBook } from './NativeBookCatalog';
 import {
   defaultDiscovery,
   formats,
@@ -23,11 +23,17 @@ const messages = {
 };
 
 export function useDocuments(discovery: Format[] = defaultDiscovery) {
+  const [reading, setReading] = useState<CatalogBook>();
   const supported = catalog?.scanFormats ? formats : legacyFormats;
-  const { books, setBooks, replaceBooks, onViewableItemsChanged } =
-    useCatalogBooks();
+  const {
+    books,
+    setBooks,
+    replaceBooks,
+    updateReading,
+    onViewableItemsChanged,
+  } = useCatalogBooks(!!reading);
   const [access, setAccess] = useState('manual');
-  const { notice, notify, pending, changeMembership, run } =
+  const { notice, notify, editBooks, pending, changeMembership, run } =
     useCatalogActions(setBooks);
 
   const loaded = useRef(false);
@@ -53,11 +59,15 @@ export function useDocuments(discovery: Format[] = defaultDiscovery) {
 
   useEffect(() => {
     run(refresh);
+  }, [refresh, run]);
+
+  useEffect(() => {
+    if (reading) return;
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') run(refresh);
     });
     return () => subscription.remove();
-  }, [refresh, run]);
+  }, [reading, refresh, run]);
 
   function requestAccess() {
     return run(async () => {
@@ -94,7 +104,36 @@ export function useDocuments(discovery: Format[] = defaultDiscovery) {
     });
   }
 
+  const open = useCallback(
+    (book: CatalogBook) => {
+      if (!book.available) {
+        notify('Access unavailable. Choose the file again.');
+        return;
+      }
+      if (!catalog?.readSection) {
+        notify('Update ArrodeRead to open documents.');
+        return;
+      }
+      notify('');
+      setReading(book);
+    },
+    [notify],
+  );
+
+  async function finish() {
+    if (!reading) return;
+    await editBooks(
+      [{ ...reading, readingStatus: 'reading' }],
+      { readingStatus: 'finished' },
+      'Marked as finished.',
+    );
+  }
   return {
+    reading,
+    open,
+    finish,
+    updateReading,
+    closeReader: () => setReading(undefined),
     books,
     onViewableItemsChanged,
     supported,

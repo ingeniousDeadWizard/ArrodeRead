@@ -1,69 +1,224 @@
-import { useEffect, useRef } from 'react';
-import type { GestureResponderEvent } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { GestureResponderEvent, ScrollViewInstance } from 'react-native';
+import {
+  magnify,
+  originalSize,
+  type Magnification,
+  type Point,
+} from './magnification';
+import { NativeViewport } from './viewport';
+
+function pinch(e: GestureResponderEvent) {
+  const [a, b] = e.nativeEvent.touches;
+  if (!a || !b) return;
+  const distance = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
+  if (!distance) return;
+  return { distance, x: (a.pageX + b.pageX) / 2, y: (a.pageY + b.pageY) / 2 };
+}
+
+// On older development builds, preview a transform on the existing native
+// scroll view. Commit layout and the new scroll offset only on release.
+function useZoomPreview() {
+  const scroll = useRef<ScrollViewInstance>(null);
+  const pending = useRef<Magnification | undefined>(undefined);
+  const frame = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (frame.current != null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
+  function paint(value: Magnification, vertical: number) {
+    scroll.current?.getNativeScrollRef?.()?.setNativeProps({
+      style: {
+        transform: [
+          { translateX: -value.left },
+          { translateY: vertical },
+          { scale: value.scale },
+        ],
+      },
+    });
+  }
+  function preview(base: Magnification, next: Magnification) {
+    pending.current = next;
+    if (frame.current != null) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined;
+      const value = pending.current;
+      if (value) paint(value, (base.shift - value.shift) * value.scale);
+    });
+  }
+  function finish() {
+    if (frame.current != null) cancelAnimationFrame(frame.current);
+    frame.current = undefined;
+    const value = pending.current;
+    pending.current = undefined;
+    if (value) paint(value, 0);
+    return value;
+  }
+  return { scroll, preview, finish };
+}
 
 export function useReadingGestures(
-  pdf: boolean,
-  zoom: number,
-  resize: (n: number) => void,
+  width: number,
+  doubleTap: boolean,
   toggle: () => void,
+  onMagnify: () => void,
 ) {
-  const start = useRef({ x: 0, y: 0, time: 0, distance: 0, scale: 1 });
+  const [zoom, setZoom] = useState(originalSize);
+  const [pinching, setPinching] = useState(false);
+  const [command, setCommand] = useState('');
+  const sequence = useRef(0);
+  const { scroll, preview, finish } = useZoomPreview();
+  const start = useRef({
+    x: 0,
+    y: 0,
+    time: 0,
+    distance: 0,
+    base: originalSize,
+  });
   const tap = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(tap.current), []);
-  function distance(e: GestureResponderEvent) {
-    const [a, b] = e.nativeEvent.touches;
-    return a && b ? Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY) : 0;
+  const cancelTap = useCallback(() => {
+    clearTimeout(tap.current);
+    tap.current = undefined;
+    start.current.time = 0;
+  }, []);
+  const reset = useCallback(() => {
+    cancelTap();
+    setPinching(false);
+    start.current.distance = 0;
+    if (NativeViewport) setCommand(++sequence.current + ',-1,0');
+    setZoom(current =>
+      current.scale === 1 ? current : { ...originalSize, shift: current.shift },
+    );
+  }, [cancelTap]);
+  useEffect(() => reset(), [width, reset]);
+
+  function begin(p: Point & { distance: number }) {
+    cancelTap();
+    start.current = { ...p, base: zoom, time: 0 };
+    setPinching(true);
+    onMagnify();
   }
-  return {
+  function endGesture() {
+    const value = finish();
+    if (value) setZoom(value);
+    start.current.base = originalSize;
+    start.current.distance = 0;
+    setPinching(false);
+  }
+  const handlers = {
+    onStartShouldSetResponderCapture: (e: GestureResponderEvent) =>
+      !NativeViewport && e.nativeEvent.touches.length > 1,
+    onMoveShouldSetResponderCapture(e: GestureResponderEvent) {
+      if (NativeViewport || zoom.scale === 1) return false;
+      const dx = Math.abs(e.nativeEvent.pageX - start.current.x);
+      const dy = Math.abs(e.nativeEvent.pageY - start.current.y);
+      return dx > 8 && dx > dy;
+    },
     onTouchStart(e: GestureResponderEvent) {
-      const { pageX: x, pageY: y } = e.nativeEvent;
-      const pinch = distance(e);
-      if (pinch) {
-        clearTimeout(tap.current);
-        tap.current = undefined;
-      }
-      start.current = {
-        x,
-        y,
-        time: Date.now(),
-        distance: pinch,
-        scale: 1 + zoom * 0.5,
-      };
+      const p = pinch(e);
+      if (p) {
+        if (!NativeViewport) begin(p);
+        else cancelTap();
+      } else
+        start.current = {
+          x: e.nativeEvent.pageX,
+          y: e.nativeEvent.pageY,
+          time: Date.now(),
+          distance: 0,
+          base: zoom,
+        };
     },
     onTouchMove(e: GestureResponderEvent) {
       const prev = start.current;
-      const { pageX, pageY } = e.nativeEvent;
-      if (Math.hypot(pageX - prev.x, pageY - prev.y) > 8) prev.time = 0;
-      const d = distance(e);
-      if (pdf && prev.distance > 0 && d > 0) {
-        const next = Math.round(((prev.scale * d) / prev.distance - 1) * 8) / 4;
-        resize(Math.min(4, Math.max(0, next)));
+      const p = !NativeViewport && pinch(e);
+      if (p) {
+        if (!prev.distance) begin(p);
+        else
+          preview(
+            prev.base,
+            magnify(prev.base, p.distance / prev.distance, prev, p, width),
+          );
+        return;
+      }
+      if (prev.distance) return;
+      const dx = e.nativeEvent.pageX - prev.x,
+        dy = e.nativeEvent.pageY - prev.y;
+      if (Math.hypot(dx, dy) <= 8) return;
+      cancelTap();
+      if (
+        !NativeViewport &&
+        prev.base.scale > 1 &&
+        Math.abs(dx) > Math.abs(dy)
+      ) {
+        preview(
+          prev.base,
+          magnify(prev.base, 1, prev, { x: prev.x + dx, y: prev.y }, width),
+        );
       }
     },
     onTouchCancel() {
-      start.current.time = 0;
+      cancelTap();
+      if (!NativeViewport) endGesture();
     },
     onTouchEnd(e: GestureResponderEvent) {
       const prev = start.current;
+      const multi = !!prev.distance;
+      if (!NativeViewport && e.nativeEvent.touches.length < 2) endGesture();
       if (
-        prev.distance ||
+        multi ||
         e.nativeEvent.touches.length ||
+        !prev.time ||
         Date.now() - prev.time > 260
       )
         return;
-      if (!pdf) {
+      if (!doubleTap) {
         toggle();
         return;
       }
       if (tap.current) {
-        clearTimeout(tap.current);
-        tap.current = undefined;
-        resize(zoom ? 0 : 2);
+        cancelTap();
+        onMagnify();
+        if (NativeViewport)
+          setCommand([++sequence.current, prev.x, prev.y].join(','));
+        else
+          setZoom(
+            magnify(
+              zoom,
+              zoom.scale === 1 ? 2 : 1 / zoom.scale,
+              prev,
+              prev,
+              width,
+            ),
+          );
       } else
         tap.current = setTimeout(() => {
           tap.current = undefined;
           toggle();
         }, 170);
     },
+  };
+  const nativeScale = useCallback(
+    (scale: number, active: boolean) => {
+      cancelTap();
+      if (active) onMagnify();
+      else
+        setZoom(current =>
+          current.scale === scale ? current : { ...originalSize, scale },
+        );
+    },
+    [cancelTap, onMagnify],
+  );
+  return {
+    handlers,
+    cancelTap,
+    zoom,
+    pinching,
+    reset,
+    scroll,
+    nativeScale,
+    command,
   };
 }

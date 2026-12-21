@@ -69,7 +69,8 @@ export function LibraryScreen({
   collection = 'library',
   onCollection,
 }: LibraryScreenProps) {
-  const library = useLibrary();
+  const [reading, setReading] = useState<CatalogBook>();
+  const library = useLibrary(!!reading);
   const { chosen, status, notice, removing, notify } = library;
   const { display, save } = useLibraryDisplay();
   const scrollRef = useRef<FlatList<CatalogBook[]>>(null);
@@ -83,7 +84,6 @@ export function LibraryScreen({
   const [editor, setEditor] = useState<CustomShelf>();
   const [selection, setSelection] = useState(new Set<string>());
   const [actions, setActions] = useState<string[]>([]);
-  const [reading, setReading] = useState<CatalogBook>();
   const text = { color: theme.text };
   const activeShelf = library.shelves.find(item => item.id === shelfId);
   const design = activeShelf

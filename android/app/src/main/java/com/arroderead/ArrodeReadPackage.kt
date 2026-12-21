@@ -5,9 +5,11 @@ import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
+import com.facebook.react.uimanager.ViewManager
 
 class ArrodeReadPackage : BaseReactPackage() {
-  override fun createViewManagers(reactContext: ReactApplicationContext) = listOf(ArrodeInkManager())
+  override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<in Nothing, in Nothing>> =
+      listOf(ArrodeInkManager(), ArrodeViewportManager())
 
   override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
       when (name) {

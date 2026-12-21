@@ -24,7 +24,8 @@ internal class BookPdfPreviews(private val context: Context) {
   // then unbind after a short idle period.
   data class Result(val count: Int, val ratio: Double, val text: String?)
 
-  fun render(uri: Uri, destination: File?, library: Boolean, page: Int? = null): Result? {
+  fun render(uri: Uri, destination: File?, library: Boolean, page: Int? = null,
+      selection: DoubleArray? = null): Result? {
     val service = acquire()
     try {
       val renderer = service.ready.get(8, TimeUnit.SECONDS)
@@ -37,7 +38,8 @@ internal class BookPdfPreviews(private val context: Context) {
         destination?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_WRITE_ONLY) }.use { output ->
           val request = Message.obtain(null, 1, file)
           request.arg1 = page ?: 0
-          request.data.putBoolean("extract", page != null && page >= 0)
+          request.data.putBoolean("extract", page != null && page >= 0 && selection == null && destination == null)
+          if (selection != null) request.data.putDoubleArray("selection", selection)
           request.data.putBoolean("reading", page != null)
           request.data.putParcelable("output", output)
           request.data.putBoolean("library", library)

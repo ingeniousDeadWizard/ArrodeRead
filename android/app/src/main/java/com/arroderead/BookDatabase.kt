@@ -6,7 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", null, 4) {
+class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", null, 5) {
   override fun onConfigure(db: SQLiteDatabase) {
     db.setForeignKeyConstraintsEnabled(true)
   }
@@ -36,6 +36,7 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", nul
     createDocuments(db)
     addMetadataColumns(db)
     addLibraryColumns(db)
+    addFileColumns(db)
     db.execSQL("CREATE TABLE shelves (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
     db.execSQL("INSERT INTO shelves (id, name) VALUES (1, 'Library')")
     db.execSQL("""
@@ -57,6 +58,28 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", nul
     if (oldVersion == 1) upgradeFormats(db)
     if (oldVersion < 3) addMetadataColumns(db)
     if (oldVersion < 4) addLibraryColumns(db)
+    if (oldVersion < 5) addFileColumns(db)
+  }
+
+  private fun addFileColumns(db: SQLiteDatabase) {
+    db.execSQL("ALTER TABLE documents ADD COLUMN folder TEXT")
+    db.execSQL("ALTER TABLE documents ADD COLUMN file_size INTEGER")
+    db.execSQL("ALTER TABLE documents ADD COLUMN file_added INTEGER")
+  }
+
+  // Backfill only manually picked rows from older versions. Don't guess
+  // their import dates from reading history or Library membership.
+  fun backfillPicked(scanner: BookScanner) {
+    val missing = mutableListOf<Pair<String, String>>()
+    readableDatabase.rawQuery("""SELECT id, picked_uri FROM documents
+        WHERE picked_uri IS NOT NULL AND file_added IS NULL""", null).use {
+      while (it.moveToNext()) missing.add(it.getString(0) to it.getString(1))
+    }
+    for ((id, uri) in missing) {
+      val info = scanner.pickedInfo(android.net.Uri.parse(uri), 0)
+      writableDatabase.execSQL("UPDATE documents SET folder = ?, file_size = ?, file_added = 0 WHERE id = ?",
+          arrayOf<Any?>(info.folder, info.bytes, id))
+    }
   }
 
   private fun addLibraryColumns(db: SQLiteDatabase) {
@@ -178,7 +201,8 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", nul
         WHERE id = ?""", arrayOf<Any>(System.currentTimeMillis(), progress, seconds, id))
   }
 
-  fun addFile(id: String, uri: String, bookmark: String, title: String, format: String) {
+  fun addFile(id: String, uri: String, bookmark: String, title: String, format: String,
+      info: BookScanner.FileInfo) {
     val db = writableDatabase
     db.beginTransaction()
     try {
@@ -189,8 +213,10 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", nul
       db.execSQL("INSERT OR IGNORE INTO documents(id, title, format) VALUES (?, ?, ?)",
           arrayOf(key, title, format))
       resetMetadata(db, key, java.util.UUID.randomUUID().toString())
-      db.execSQL("UPDATE documents SET picked_uri = ?, bookmark = ?, title = ?, format = ? WHERE id = ?",
-          arrayOf(uri, bookmark, title, format, key))
+      db.execSQL("""UPDATE documents SET picked_uri = ?, bookmark = ?, title = ?, format = ?,
+          folder = COALESCE(?, folder), file_size = COALESCE(?, file_size),
+          file_added = COALESCE(file_added, ?) WHERE id = ?""",
+          arrayOf<Any?>(uri, bookmark, title, format, info.folder, info.bytes, info.added, key))
       db.setTransactionSuccessful()
     } finally {
       db.endTransaction()
@@ -209,12 +235,13 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", nul
       for (format in formats) {
         db.execSQL("UPDATE documents SET scanned_uri = NULL WHERE format = ?", arrayOf(format))
       }
-      scanner.forEachBook(formats) { uri, title, format, version ->
+      scanner.forEachBook(formats) { uri, title, format, version, info ->
         db.execSQL("INSERT OR IGNORE INTO documents(id, title, format) VALUES (?, ?, ?)",
             arrayOf(uri, title, format))
         resetMetadata(db, uri, version)
-        db.execSQL("UPDATE documents SET scanned_uri = ?, title = ?, format = ? WHERE id = ?",
-            arrayOf(uri, title, format, uri))
+        db.execSQL("""UPDATE documents SET scanned_uri = ?, title = ?, format = ?,
+            folder = ?, file_size = ?, file_added = ? WHERE id = ?""",
+            arrayOf<Any?>(uri, title, format, info.folder, info.bytes, info.added, uri))
       }
       db.execSQL("""DELETE FROM documents WHERE scanned_uri IS NULL AND picked_uri IS NULL
           AND id NOT IN (SELECT document_id FROM shelf_documents)
@@ -275,6 +302,9 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", nul
     val seconds = row.getDouble(15)
     val progress = row.getDouble(16)
     val position: String? = row.getString(17)
+    val folder: String? = row.getString(18)
+    val bytes = if (row.isNull(19)) null else row.getDouble(19)
+    val fileAdded = row.getDouble(20)
 
     fun needsMetadata(coverUri: String?) =
         format in previewFormats && (!ready || (coverName != null && coverUri == null) ||
@@ -284,7 +314,8 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, "books.db", nul
   fun list(id: String? = null) = readableDatabase.rawQuery("""
     SELECT d.id, d.picked_uri, d.scanned_uri, d.title, d.format, s.document_id IS NOT NULL,
            d.book_title, d.author, d.cover_name, d.metadata_ready, d.source_version,
-           d.favorite, d.reading_status, d.added_at, d.opened_at, d.read_seconds, d.progress, p.position
+           d.favorite, d.reading_status, d.added_at, d.opened_at, d.read_seconds, d.progress, p.position,
+           d.folder, d.file_size, d.file_added
     FROM documents d LEFT JOIN shelf_documents s ON d.id = s.document_id AND s.shelf_id = 1
     LEFT JOIN reading_progress p ON p.document_id = d.id
     ${if (id == null) "" else "WHERE d.id = ?"}

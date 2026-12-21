@@ -10,14 +10,42 @@ import { useCallback, useEffect, useState, useRef } from 'react';
 import type { Theme } from '../theme/themes';
 import device from './NativeReaderDevice';
 
+// Keep stored identifiers stable when adding choices or changing their labels.
+export const typefaces = {
+  'sans-serif': 'Sans serif',
+  serif: 'Serif',
+  monospace: 'Monospace',
+  'sans-serif-condensed': 'Condensed',
+  'serif-monospace': 'Serif Mono',
+  casual: 'Casual',
+  cursive: 'Cursive',
+  custom: 'Custom',
+} as const;
+export const pagePresets = {
+  Light: { paper: '#FFFFFF', ink: '#252829' },
+  Paper: { paper: '#F7EFDF', ink: '#3E3026' },
+  Parchment: { paper: '#EFE0BA', ink: '#40321F' },
+  Sepia: { paper: '#F6E9CD', ink: '#493423' },
+  Sage: { paper: '#E1EBDE', ink: '#20372E' },
+  Mist: { paper: '#DFEAF3', ink: '#223445' },
+  Midnight: { paper: '#111B30', ink: '#D5E1F0' },
+  Dark: { paper: '#111316', ink: '#E9E6E0' },
+} as const;
+export const fontNames = Object.keys(typefaces) as (keyof typeof typefaces)[];
+export const paletteNames = [
+  'App',
+  ...(Object.keys(pagePresets) as (keyof typeof pagePresets)[]),
+  'Custom',
+] as const;
+
 export type ReaderPreferences = {
-  font: string;
+  font: keyof typeof typefaces;
   size: number;
   spacing: number;
   paragraph: number;
   margin: number;
   align: 'left' | 'justify' | 'center';
-  palette: 'App' | 'Light' | 'Dark' | 'Sepia' | 'Custom';
+  palette: (typeof paletteNames)[number];
   paper: string;
   ink: string;
   brightness: number;
@@ -67,14 +95,8 @@ export function readable(paper: string, ink: string) {
 
 export function readingColors(theme: Theme, p: ReaderPreferences): Theme {
   if (p.palette === 'App') return theme;
-  const [background, text] =
-    p.palette === 'Custom'
-      ? [p.paper, p.ink]
-      : p.palette === 'Light'
-      ? ['#FFFFFF', '#252829']
-      : p.palette === 'Dark'
-      ? ['#111316', '#E9E6E0']
-      : ['#F6E9CD', '#493423'];
+  const { paper: background, ink: text } =
+    p.palette === 'Custom' ? p : pagePresets[p.palette];
   if (!readable(background, text)) return theme;
   const dark = luminance(background) < luminance(text);
   return {
@@ -95,10 +117,8 @@ export function parseReaderSettings(raw?: string | null) {
     for (const key of ['clock', 'battery', 'remaining', 'awake'] as const) {
       if (typeof data[key] === 'boolean') result[key] = data[key];
     }
-    if (['sans-serif', 'serif', 'monospace', 'custom'].includes(data.font))
-      result.font = data.font;
-    if (['App', 'Light', 'Dark', 'Sepia', 'Custom'].includes(data.palette))
-      result.palette = data.palette;
+    if (fontNames.includes(data.font)) result.font = data.font;
+    if (paletteNames.includes(data.palette)) result.palette = data.palette;
     if (['auto', 'portrait', 'landscape'].includes(data.orientation))
       result.orientation = data.orientation;
     if (['left', 'justify', 'center'].includes(data.align))
@@ -133,6 +153,8 @@ export function parseReaderSettings(raw?: string | null) {
 
 export function useReaderPreferences(id: string) {
   const [settings, setSettings] = useState(defaults);
+  const latest = useRef(defaults);
+  const pending = useRef(false);
   const [font, setFont] = useState<string>();
   const [marks, setMarks] = useState<Mark[]>([]);
   const [ready, setReady] = useState(false);
@@ -150,6 +172,7 @@ export function useReaderPreferences(id: string) {
         if (!active) return;
         writable.current = true;
         setMarks(records);
+        latest.current = prefs;
         setSettings(prefs);
         if (prefs.font === 'custom' && device) {
           const family = await device.font('');
@@ -166,11 +189,23 @@ export function useReaderPreferences(id: string) {
       active = false;
     };
   }, [key]);
-  function update(next: ReaderPreferences) {
-    setSettings(next);
+  // Dragging updates the page live. Persist once on release or interruption.
+  const flush = useCallback(() => {
+    if (!pending.current) return;
+    pending.current = false;
     storage
-      .setMany({ preferences: JSON.stringify(next) })
+      .setMany({ preferences: JSON.stringify(latest.current) })
       .catch(() => setWarning('Settings changed for this session only.'));
+  }, []);
+  useEffect(() => flush, [flush]);
+  function update(patch: Partial<ReaderPreferences>, preview = false) {
+    const keys = Object.keys(patch) as (keyof ReaderPreferences)[];
+    if (keys.some(field => latest.current[field] !== patch[field])) {
+      latest.current = { ...latest.current, ...patch };
+      pending.current = true;
+      setSettings(latest.current);
+    }
+    if (!preview) flush();
   }
   const saveMarks = useCallback(
     async (next: Mark[]) => {
@@ -195,6 +230,7 @@ export function useReaderPreferences(id: string) {
   return {
     settings,
     update,
+    flush,
     font,
     setFont,
     marks,

@@ -164,7 +164,7 @@ export function BookActions({
   );
 }
 
-function BookInfo({ book, theme }: { book: CatalogBook; theme: Theme }) {
+export function BookInfo({ book, theme }: { book: CatalogBook; theme: Theme }) {
   const [details, setDetails] = useState<BookSection | null>();
   useEffect(() => {
     let current = true;
@@ -187,6 +187,7 @@ function BookInfo({ book, theme }: { book: CatalogBook; theme: Theme }) {
     <View style={styles.infoBlock}>
       {book.author && <Text style={text}>{book.author}</Text>}
       <Text style={text}>{book.format}</Text>
+      {book.folder && <Text style={text}>{book.folder}</Text>}
       {book.fileTitle && book.fileTitle !== book.title && (
         <Text style={text}>{book.fileTitle}</Text>
       )}

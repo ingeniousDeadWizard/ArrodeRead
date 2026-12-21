@@ -6,7 +6,11 @@ import {
   type SetStateAction,
 } from 'react';
 import { useNotice } from '../components/useNotice';
-import catalog, { type CatalogBook } from './NativeBookCatalog';
+import { bookChange } from '../library/collections';
+import catalog, {
+  type BookChange,
+  type CatalogBook,
+} from './NativeBookCatalog';
 
 const libraryMessages = {
   alreadyAdded: 'This book is already in your Library.',
@@ -96,5 +100,38 @@ export function useCatalogActions(
     [notify, run, setBooks],
   );
 
-  return { notice, notify, pending, changeMembership, run };
+  function editBooks(
+    targets: CatalogBook[],
+    patch: Partial<Omit<BookChange, 'id'>>,
+    message: string,
+  ) {
+    const before = targets.map(bookChange);
+    const after = before.map(book => ({ ...book, ...patch }));
+    function save(undo: boolean) {
+      return run(
+        async () => {
+          const changes = undo ? before : after;
+          await catalog!.updateBooks(changes);
+          const updates = new Map(changes.map(book => [book.id, book]));
+          setBooks(current =>
+            current.map(book => {
+              const change = updates.get(book.id);
+              return change ? { ...book, ...change } : book;
+            }),
+          );
+          if (undo) notify('Action cancelled.');
+          else
+            notify(message, {
+              hint: 'Undo book changes',
+              perform: () => save(true),
+            });
+        },
+        'membership',
+        'Couldn’t save book changes. Try again.',
+      );
+    }
+    return save(false);
+  }
+
+  return { notice, notify, editBooks, pending, changeMembership, run };
 }

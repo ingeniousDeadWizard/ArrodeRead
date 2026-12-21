@@ -34,6 +34,7 @@ type Navigation = {
 );
 
 type SidebarProps = Navigation & {
+  inactive?: boolean;
   notice?: Notice;
   children: (menuButton: ReactNode) => ReactNode;
 };
@@ -76,6 +77,7 @@ function backgroundTaps(notice: Notice) {
 
 export function SidebarLayout({
   children,
+  inactive,
   notice,
   ...navigation
 }: SidebarProps) {
@@ -90,13 +92,13 @@ export function SidebarLayout({
             return true;
           }
         : navigation.onLibraryBack;
-    if (open || !onBack) return;
+    if (inactive || open || !onBack) return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       onBack,
     );
     return () => subscription.remove();
-  }, [open, navigation]);
+  }, [open, navigation, inactive]);
 
   const menuButton = (
     <QuickPress

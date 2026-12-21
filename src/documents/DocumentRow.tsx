@@ -9,12 +9,15 @@ import {
   useAnimatedValue,
   View,
 } from 'react-native';
+import { displayPercent } from '../reader/location';
 import type { Theme } from '../theme/themes';
 import type { CatalogBook } from './NativeBookCatalog';
 
 type Props = {
   book: CatalogBook;
   busy: boolean;
+  open: (book: CatalogBook) => void;
+  details: (book: CatalogBook) => void;
   theme: Theme;
   onMembershipChange: (book: CatalogBook, selected: boolean) => void;
 };
@@ -35,6 +38,8 @@ function isHorizontal(dx: number, dy: number) {
 export const DocumentRow = memo(function DocumentRowContent({
   book,
   busy,
+  open,
+  details,
   theme,
   onMembershipChange,
 }: Props) {
@@ -190,32 +195,62 @@ export const DocumentRow = memo(function DocumentRowContent({
             { backgroundColor: theme.accent, opacity: tint },
           ]}
         />
-        <View style={[styles.thumbnail, surface]}>
-          {book.coverUri ? (
-            <Image
-              source={{ uri: book.coverUri }}
-              resizeMode="contain"
-              style={styles.thumbnail}
-              accessible={false}
-            />
-          ) : (
-            <Text style={[styles.format, text]}>
-              {book.format.replace('.', '\n')}
+        <QuickPress
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${book.title}`}
+          accessibilityHint="Hold for document details and actions"
+          accessibilityValue={
+            book.openedAt
+              ? { text: displayPercent(book.progress ?? 0) + '% read' }
+              : undefined
+          }
+          onPress={() => open(book)}
+          onLongPress={() => details(book)}
+          style={({ pressed }) => [styles.open, pressed && styles.muted]}
+        >
+          <View style={[styles.thumbnail, surface]}>
+            {book.coverUri ? (
+              <Image
+                source={{ uri: book.coverUri }}
+                resizeMode="contain"
+                style={styles.thumbnail}
+                accessible={false}
+              />
+            ) : (
+              <Text style={[styles.format, text]}>
+                {book.format.replace('.', '\n')}
+              </Text>
+            )}
+            {!!book.openedAt && (
+              <View
+                style={[styles.track, { backgroundColor: theme.surface }]}
+                pointerEvents="none"
+              >
+                <View
+                  style={[
+                    styles.progress,
+                    {
+                      backgroundColor: theme.accent,
+                      width: `${displayPercent(book.progress ?? 0)}%`,
+                    },
+                  ]}
+                />
+              </View>
+            )}
+          </View>
+          <View style={styles.details}>
+            <Text style={[styles.label, styles.title, text]} numberOfLines={2}>
+              {book.title}
             </Text>
-          )}
-        </View>
-        <View style={styles.details}>
-          <Text style={[styles.label, styles.title, text]} numberOfLines={2}>
-            {book.title}
-          </Text>
-          {(!book.available || book.author || book.coverUri) && (
-            <Text style={[styles.caption, text]} numberOfLines={1}>
-              {!book.available
-                ? 'Access unavailable'
-                : book.author || book.format}
-            </Text>
-          )}
-        </View>
+            {(!book.available || book.author || book.coverUri) && (
+              <Text style={[styles.caption, text]} numberOfLines={1}>
+                {!book.available
+                  ? 'Access unavailable'
+                  : book.author || book.format}
+              </Text>
+            )}
+          </View>
+        </QuickPress>
         <QuickPress
           accessibilityRole="button"
           accessibilityLabel={
@@ -274,6 +309,23 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 12,
   },
+  open: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 56,
+  },
+  track: {
+    position: 'absolute',
+    height: 3,
+    left: 0,
+    right: 0,
+    bottom: -5,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  progress: { height: 3 },
   thumbnail: {
     width: 36,
     height: 52,

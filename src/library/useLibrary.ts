@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import catalog, {
-  type BookChange,
   type CatalogBook,
   type CustomShelf,
 } from '../documents/NativeBookCatalog';
 import { useCatalogActions } from '../documents/useCatalogActions';
 import { useCatalogBooks } from '../documents/useCatalogBooks';
-import { bookChange } from './collections';
 
-export function useLibrary() {
-  const { books, setBooks, replaceBooks } = useCatalogBooks();
-  const { notice, changeMembership, pending, notify, run } =
+export function useLibrary(reading = false) {
+  const { books, setBooks, replaceBooks, updateReading } =
+    useCatalogBooks(reading);
+  const { notice, changeMembership, pending, notify, run, editBooks } =
     useCatalogActions(setBooks);
   const [shelves, setShelves] = useState<CustomShelf[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
@@ -34,39 +33,6 @@ export function useLibrary() {
       active = false;
     };
   }, [replaceBooks]);
-
-  function editBooks(
-    targets: CatalogBook[],
-    patch: Partial<Omit<BookChange, 'id'>>,
-    message: string,
-  ) {
-    const before = targets.map(bookChange);
-    const after = before.map(book => ({ ...book, ...patch }));
-    function save(undo: boolean) {
-      return run(
-        async () => {
-          const changes = undo ? before : after;
-          await catalog!.updateBooks(changes);
-          const updates = new Map(changes.map(book => [book.id, book]));
-          setBooks(current =>
-            current.map(book => {
-              const change = updates.get(book.id);
-              return change ? { ...book, ...change } : book;
-            }),
-          );
-          if (undo) notify('Action cancelled.');
-          else
-            notify(message, {
-              hint: 'Undo book changes',
-              perform: () => save(true),
-            });
-        },
-        'membership',
-        'Couldn’t save book changes. Try again.',
-      );
-    }
-    return save(false);
-  }
 
   function changeShelf(
     previous: CustomShelf | undefined,
@@ -106,33 +72,6 @@ export function useLibrary() {
     }
     return save(previous, next, false);
   }
-
-  const updateReading = useCallback(
-    (
-      id: string,
-      position: string,
-      progress: number,
-      seconds: number,
-      openedAt: number,
-    ) => {
-      setBooks(current =>
-        current.map(book =>
-          book.id !== id
-            ? book
-            : {
-                ...book,
-                position,
-                progress,
-                openedAt,
-                readSeconds: (book.readSeconds ?? 0) + seconds,
-                readingStatus:
-                  book.readingStatus === 'finished' ? 'finished' : 'reading',
-              },
-        ),
-      );
-    },
-    [setBooks],
-  );
 
   return {
     chosen: books.filter(book => book.inLibrary),

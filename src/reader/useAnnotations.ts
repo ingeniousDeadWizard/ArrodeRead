@@ -10,7 +10,8 @@ import { useNotice } from '../components/useNotice';
 import device, { type SelectionAction } from './NativeReaderDevice';
 import { atBookmark, createMark, labels, type Mark } from './marks';
 import type { useReaderPreferences } from './preferences';
-import type { Passage } from './passages';
+import { location } from './location';
+import type { Passage, Selection } from './passages';
 
 export function useAnnotations(
   id: string,
@@ -21,17 +22,36 @@ export function useAnnotations(
 ) {
   const { notice, notify } = useNotice();
   const { marks, saveMarks } = store;
+  const [selection, setSelection] = useState<Selection>();
+  const dismiss = useCallback(() => {
+    setSelection(undefined);
+    device?.dismissSelection?.();
+  }, []);
   const [current, setCurrent] = useState<Mark>();
-  const pinned = useRef<Mark[]>([]);
+  const pinned = useRef(new Map<number, Mark[]>());
+  const activeBookmark = useRef<Mark | undefined>(undefined);
   const refresh = useCallback(
     (position: string) => {
-      const entry = pinned.current.find(m => atBookmark(m, position, pdf));
-      setCurrent(previous => (previous === entry ? previous : entry));
+      if (!pinned.current.size && !activeBookmark.current) return;
+      const entry = pinned.current
+        .get(location(position).index)
+        ?.find(m => atBookmark(m, position, pdf));
+      if (activeBookmark.current === entry) return;
+      activeBookmark.current = entry;
+      setCurrent(entry);
     },
     [pdf],
   );
   useEffect(() => {
-    pinned.current = marks.filter(m => m.kind === 'bookmark');
+    const groups = new Map<number, Mark[]>();
+    for (const mark of marks) {
+      if (mark.kind !== 'bookmark') continue;
+      const { index } = location(mark.position);
+      const group = groups.get(index) ?? [];
+      group.push(mark);
+      groups.set(index, group);
+    }
+    pinned.current = groups;
     refresh(point.current.position);
   }, [marks, refresh, point]);
   async function toggle(position: string) {
@@ -50,11 +70,10 @@ export function useAnnotations(
         },
       });
   }
-  useEffect(() => {
-    if (!device?.onSelection) return;
-    async function select(event: SelectionAction) {
-      if (event.bookId !== id || !event.text.trim()) return;
-      const { action, text } = event;
+  const apply = useCallback(
+    async (event: Passage, action: string, color?: string) => {
+      const { text } = event;
+      dismiss();
       try {
         switch (action) {
           case 'Copy':
@@ -81,13 +100,9 @@ export function useAnnotations(
           case 'Highlight':
           case 'Underline':
           case 'Quote': {
-            const kind =
-              action === 'Highlight'
-                ? 'highlight'
-                : action === 'Underline'
-                ? 'underline'
-                : 'quote';
+            const kind = action === 'Underline' ? 'underline' : 'quote';
             const entry = createMark(kind, '', event);
+            if (color) entry.color = color;
             if (
               marks.some(
                 m =>
@@ -116,9 +131,32 @@ export function useAnnotations(
             : action + ' unavailable.',
         );
       }
+    },
+    [dismiss, edit, marks, saveMarks, notify],
+  );
+  useEffect(() => {
+    if (!device?.onSelection) return;
+    function select(event: SelectionAction) {
+      if (event.bookId !== id) return;
+      if (event.action === 'Dismiss') {
+        setSelection(previous => (previous?.boxes ? previous : undefined));
+      } else if (event.text.trim()) {
+        if (event.action === 'Select') setSelection(event);
+        else return apply(event, event.action);
+      }
     }
     const sub = device.onSelection(select);
     return () => sub.remove();
-  }, [id, edit, marks, saveMarks, notify]);
-  return { current, refresh, toggle, notice, notify };
+  }, [id, apply]);
+  return {
+    current,
+    refresh,
+    toggle,
+    notice,
+    notify,
+    selection,
+    setSelection,
+    dismiss,
+    apply,
+  };
 }

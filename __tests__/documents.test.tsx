@@ -224,6 +224,32 @@ test('search and format filters can be combined', async () => {
   expect(shows('South')).toBe(false);
 });
 
+test('document filters combine with search and folder, cancel keeps the current filters and reset clears them', async () => {
+  rows = [
+    { ...epub, folder: 'Books', readingStatus: 'reading' },
+    { ...epub, id: '3', folder: 'Other', title: 'North 2' },
+    { ...pdf, inLibrary: true, folder: 'Books' },
+  ];
+  await press('All Documents');
+  await press('Sort and filter documents');
+  await press('Library · Not in Library');
+  await press('Reading status · Reading');
+  await press('Format · EPUB');
+  await press('Folder · All folders');
+  await press('Books');
+  await press('Apply');
+  const list = () => app.root.findByType(FlatList).props.data;
+  expect(list()).toEqual([rows[0]]);
+  await press('Sort and filter documents');
+  await press('Reset');
+  await press('Cancel');
+  expect(list()).toEqual([rows[0]]);
+  await press('Sort and filter documents');
+  await press('Reset');
+  await press('Apply');
+  expect(list()).toEqual(rows);
+});
+
 test('without permission, manual selection is available and scanning waits for consent', async () => {
   native.access.mockResolvedValue('settings');
   rows = [];

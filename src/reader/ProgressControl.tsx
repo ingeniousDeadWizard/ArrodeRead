@@ -5,36 +5,30 @@ import {
   View,
   type GestureResponderEvent,
 } from 'react-native';
-import type { BookSection } from '../documents/NativeBookCatalog';
+import { pageLabel, type PageCount, type Pagination } from './pagination';
 import type { Theme } from '../theme/themes';
-import { displayPercent, seekPosition } from './location';
+import { displayPercent } from './location';
 
 export function ProgressControl({
   theme,
-  section,
-  index,
+  pagination,
+  pages,
   progress,
-  pdf,
   jump,
 }: {
   theme: Theme;
-  section: BookSection;
-  index: number;
+  pagination: Pagination;
+  pages: PageCount;
   progress: number;
-  pdf: boolean;
   jump: (position: string) => void;
 }) {
   const [preview, setPreview] = useState<number>();
   const width = useRef(0);
   const value = preview ?? progress;
-  const page =
-    preview == null
-      ? index
-      : Math.min(section.count - 1, Math.floor(value * section.count));
   const percent = displayPercent(value);
-  const label = pdf
-    ? 'Page ' + (page + 1) + ' of ' + section.count
-    : section.headings?.[page] ?? 'Reading progress';
+  const label = pageLabel(
+    preview == null ? pages : pagination.at(pagination.seek(value), value >= 1),
+  );
   function point(event: GestureResponderEvent) {
     return Math.min(
       1,
@@ -43,7 +37,7 @@ export function ProgressControl({
   }
   function seek(to: number) {
     setPreview(undefined);
-    jump(seekPosition(to, section.count));
+    jump(pagination.seek(to));
   }
   return (
     <View style={styles.frame}>

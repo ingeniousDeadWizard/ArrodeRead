@@ -4,6 +4,10 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Point
+import android.graphics.pdf.models.selection.SelectionBoundary
+import org.json.JSONArray
+import org.json.JSONObject
 import android.graphics.pdf.PdfRenderer
 import android.os.Handler
 import android.os.HandlerThread
@@ -52,6 +56,13 @@ class BookPdfService : Service() {
                   }
                 }
               }
+              if (android.os.Build.VERSION.SDK_INT >= 35) {
+                request.data.getDoubleArray("selection")?.let { points ->
+                  pdf.openPage(request.arg1).use { page ->
+                    reply.data.putString("text", select(page, points))
+                  }
+                }
+              }
               reply.arg1 = pdf.pageCount
             }
           }
@@ -73,6 +84,32 @@ class BookPdfService : Service() {
   override fun onDestroy() {
     worker.quitSafely()
     super.onDestroy()
+  }
+
+  // Coordinates are fractions of the original page, independent of zoom and DPI.
+  @android.annotation.TargetApi(35)
+  private fun select(page: PdfRenderer.Page, points: DoubleArray): String {
+    val w = page.width.toDouble()
+    val h = page.height.toDouble()
+    fun boundary(i: Int) = SelectionBoundary(Point(
+        (points[i] * w).roundToInt(), (points[i + 1] * h).roundToInt()))
+    // Identical endpoints ask Android for the word directly under the finger.
+    val range = page.selectContent(boundary(0), boundary(2)) ?: return ""
+    val boxes = JSONArray()
+    val text = StringBuilder()
+    for (part in range.selectedTextContents) {
+      if (text.isNotEmpty()) text.append('\n')
+      text.append(part.text)
+      require(text.length <= 32000)
+      for (rect in part.bounds) {
+        require(boxes.length() < 1024)
+        boxes.put(JSONArray().put(rect.left / w).put(rect.top / h)
+            .put(rect.right / w).put(rect.bottom / h))
+      }
+    }
+    if (text.isBlank() || boxes.length() == 0) return ""
+    return JSONObject().put("text", text.toString()).put("boxes", boxes)
+        .put("start", range.start.index.coerceAtLeast(0)).toString()
   }
 
   private fun render(pdf: PdfRenderer, index: Int, edge: Int, output: java.io.OutputStream): Double =

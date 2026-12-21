@@ -1,15 +1,26 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LibrarySheet, MenuRow } from '../library/LibrarySheet';
 import type { Theme } from '../theme/themes';
 import device from './NativeReaderDevice';
-import { defaults, readable, type ReaderPreferences } from './preferences';
+import { ReadingBrightness } from './ReadingBrightness';
+import { CustomColors } from './CustomColors';
+import { ReadingSlider } from './ReadingSlider';
+import {
+  defaults,
+  readingColors,
+  fontNames,
+  typefaces,
+  paletteNames,
+  type ReaderPreferences,
+} from './preferences';
 
 type Props = {
   theme: Theme;
   pdf: boolean;
   settings: ReaderPreferences;
-  apply: (p: ReaderPreferences) => void;
+  update: (patch: Partial<ReaderPreferences>, preview?: boolean) => void;
+  font?: string;
   setFont: (family: string) => void;
   close: () => void;
 };
@@ -18,22 +29,36 @@ export function ReadingSettings({
   theme,
   pdf,
   settings,
-  apply,
+  update: save,
+  font,
   setFont,
   close,
 }: Props) {
-  const [draft, setDraft] = useState(settings);
-  const [pendingFont, setPendingFont] = useState<string>();
-  const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
-  const color = { color: theme.text };
-  const valid = draft.palette !== 'Custom' || readable(draft.paper, draft.ink);
-  function change<K extends keyof ReaderPreferences>(
-    key: K,
-    value: ReaderPreferences[K],
-  ) {
-    setDraft(current => ({ ...current, [key]: value }));
+  const [expanded, setExpanded] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  // A drag can pause while the finger is still down. Start the idle
+  // countdown only after release, and restart it for each new adjustment.
+  function showPreview(held = false) {
+    clearTimeout(timer.current);
+    setPreview(true);
+    if (!held) timer.current = setTimeout(() => setPreview(false), 3000);
   }
+  function update(patch: Partial<ReaderPreferences>, held = false) {
+    save(patch, held);
+    showPreview(held);
+  }
+  function lock(held: boolean) {
+    setDragging(held);
+    if (held) showPreview(true);
+  }
+
+  const color = { color: theme.text };
   function choices<
     K extends 'font' | 'align' | 'orientation' | 'palette' | 'status',
   >(label: string, key: K, options: readonly ReaderPreferences[K][]) {
@@ -42,10 +67,19 @@ export function ReadingSettings({
         <Text style={[styles.title, color]}>{label}</Text>
         <View style={styles.row}>
           {options.map(v => {
-            const selected = draft[key] === v;
+            const selected = settings[key] === v;
+            const sample =
+              key === 'palette'
+                ? readingColors(theme, {
+                    ...settings,
+                    palette: v as ReaderPreferences['palette'],
+                  })
+                : undefined;
+            const family =
+              key === 'font' ? (v === 'custom' ? font : v) : undefined;
             const name =
-              v === 'sans-serif'
-                ? 'Sans serif'
+              key === 'font'
+                ? typefaces[v as ReaderPreferences['font']]
                 : v.charAt(0).toUpperCase() + v.slice(1);
             return (
               <Pressable
@@ -53,16 +87,24 @@ export function ReadingSettings({
                 accessibilityLabel={label + ' ' + name}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
-                onPress={() => change(key, v)}
+                onPress={() => update({ [key]: v })}
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: selected ? theme.accent : theme.background,
+                    backgroundColor:
+                      sample?.background ??
+                      (selected ? theme.accent : theme.background),
                   },
+                  selected && { borderColor: theme.accent },
                 ]}
               >
                 <Text
-                  style={{ color: selected ? theme.background : theme.text }}
+                  style={{
+                    fontFamily: family,
+                    color:
+                      sample?.text ??
+                      (selected ? theme.background : theme.text),
+                  }}
                 >
                   {name}
                 </Text>
@@ -75,34 +117,28 @@ export function ReadingSettings({
   }
   function slider(
     label: string,
-    key: 'size' | 'margin' | 'paragraph' | 'spacing' | 'brightness',
+    key: 'size' | 'margin' | 'paragraph' | 'spacing',
     min: number,
     max: number,
     step: number,
   ) {
-    const value = draft[key];
-    const fraction = Math.max(0, (value - min) / (max - min));
-    const set = (n: number) =>
-      change(key, Number(Math.min(max, Math.max(min, n)).toFixed(2)));
+    const value = settings[key];
+    const display = String(value);
     return (
       <View style={styles.group}>
         <Text style={[styles.title, color]}>
-          {label} ·{' '}
-          {key === 'brightness'
-            ? value < 0
-              ? 'System'
-              : Math.round(value * 100) + '%'
-            : value}
+          {label} · {display}
         </Text>
-        <Slider
+        <ReadingSlider
           label={label}
           theme={theme}
-          fraction={fraction}
           value={value}
+          display={display}
           min={min}
           max={max}
-          adjust={direction => set(value + step * direction)}
-          select={f => set(min + Math.round((f * (max - min)) / step) * step)}
+          step={step}
+          change={(next, held) => update({ [key]: next }, held)}
+          lock={lock}
         />
       </View>
     );
@@ -112,6 +148,7 @@ export function ReadingSettings({
       setError('Rebuild the Android app to import fonts.');
       return;
     }
+    setImporting(true);
     const picker: typeof import('@react-native-documents/picker') = require('@react-native-documents/picker');
     try {
       const [file] = await picker.pick({
@@ -120,8 +157,8 @@ export function ReadingSettings({
         allowMultiSelection: false,
       });
       if (!/\.(ttf|otf)$/i.test(file.name ?? '')) throw new Error('font');
-      setPendingFont(file.uri);
-      change('font', 'custom');
+      setFont(await device.font(file.uri));
+      update({ font: 'custom' });
       setError('');
     } catch (e) {
       if (
@@ -130,228 +167,142 @@ export function ReadingSettings({
       )
         return;
       setError('Choose a readable TTF or OTF file up to 16 MB.');
+    } finally {
+      setImporting(false);
     }
   }
-  async function confirm() {
-    if (!valid || saving) return;
-    if (draft.font === 'custom' && pendingFont && device) {
-      setSaving(true);
-      try {
-        setFont(await device.font(pendingFont));
-      } catch {
-        setSaving(false);
-        setError('Choose a readable TTF or OTF file up to 16 MB.');
-        return;
-      }
-    }
-    apply(draft);
-    close();
-  }
+  const brightnessControl = device && (
+    <View style={styles.group}>
+      <ReadingBrightness
+        theme={theme}
+        value={settings.brightness}
+        lock={lock}
+        change={(brightness, held) => update({ brightness }, held)}
+      />
+    </View>
+  );
   return (
     <LibrarySheet
       title="Reading settings"
       theme={theme}
+      locked={dragging}
+      preview={preview}
+      onInteraction={preview && !dragging ? () => showPreview() : undefined}
+      cancelLabel="Close"
       close={() => {
-        if (!saving) close();
+        if (!importing) close();
       }}
     >
       {!pdf && (
         <>
-          {choices('Typeface', 'font', [
-            'sans-serif',
-            'serif',
-            'monospace',
-            ...(settings.font === 'custom' || pendingFont ? ['custom'] : []),
-          ])}
-          <MenuRow theme={theme} label="Import font" onPress={importFont} />
-          {error !== '' && (
-            <Text style={color} accessibilityRole="alert">
-              {error}
-            </Text>
-          )}
           {slider('Font size', 'size', 12, 40, 1)}
           {slider('Line spacing', 'spacing', 1.2, 2.2, 0.05)}
-          {slider('Paragraph spacing', 'paragraph', 0, 36, 2)}
-          {slider('Side margins', 'margin', 0, 56, 2)}
-          {choices('Alignment', 'align', ['left', 'justify', 'center'])}
-          {choices('Page colors', 'palette', [
-            'App',
-            'Light',
-            'Dark',
-            'Sepia',
-            'Custom',
-          ])}
-          {draft.palette === 'Custom' && (
-            <>
-              {(['paper', 'ink'] as const).map(key => (
-                <TextInput
-                  key={key}
-                  accessibilityLabel={
-                    key === 'paper' ? 'Background color' : 'Text color'
-                  }
-                  maxLength={7}
-                  autoCapitalize="characters"
-                  value={draft[key]}
-                  onChangeText={v => change(key, v)}
-                  style={[
-                    styles.input,
-                    color,
-                    { backgroundColor: theme.background },
-                  ]}
-                />
-              ))}
-              {!valid && (
-                <Text style={color}>
-                  Enter two contrasting colors using #RRGGBB.
-                </Text>
-              )}
-            </>
+          {choices('Page colors', 'palette', paletteNames)}
+          {settings.palette === 'Custom' && (
+            <View style={styles.group}>
+              <CustomColors
+                theme={theme}
+                settings={settings}
+                update={update}
+                lock={lock}
+                font={font}
+              />
+            </View>
           )}
         </>
       )}
-      {choices('Reading status bar', 'status', [
-        'Hidden',
-        'Progress',
-        'Details',
-      ])}
-      {draft.status === 'Details' &&
-        (['clock', 'battery', 'remaining'] as const).map(key => (
-          <MenuRow
-            key={key}
-            theme={theme}
-            label={
-              {
-                clock: 'Time',
-                battery: 'Battery',
-                remaining: 'Remaining pages and time',
-              }[key]
-            }
-            selected={draft[key]}
-            onPress={() => change(key, !draft[key])}
-          />
-        ))}
-      {device && (
+      {pdf && brightnessControl}
+      <MenuRow
+        theme={theme}
+        label={expanded ? 'Fewer settings' : 'More settings'}
+        accent
+        onPress={() => setExpanded(v => !v)}
+      />
+      {expanded && (
         <>
-          {slider('Brightness', 'brightness', 0.05, 1, 0.05)}
-          <MenuRow
-            label="Use system brightness"
-            theme={theme}
-            onPress={() => change('brightness', -1)}
-          />
-          {choices('Orientation', 'orientation', [
-            'auto',
-            'portrait',
-            'landscape',
+          {!pdf && (
+            <>
+              {choices(
+                'Typeface',
+                'font',
+                fontNames.filter(f => f !== 'custom' || !!font),
+              )}
+              <MenuRow
+                theme={theme}
+                label="Import font"
+                disabled={importing}
+                onPress={importFont}
+              />
+              {error !== '' && (
+                <Text style={color} accessibilityRole="alert">
+                  {error}
+                </Text>
+              )}
+              {slider('Paragraph spacing', 'paragraph', 0, 36, 2)}
+              {slider('Side margins', 'margin', 0, 56, 2)}
+              {choices('Alignment', 'align', ['left', 'justify', 'center'])}
+            </>
+          )}
+          {!pdf && brightnessControl}
+          {choices('Progress in controls', 'status', [
+            'Hidden',
+            'Progress',
+            'Details',
           ])}
+          {settings.status === 'Details' &&
+            (['clock', 'battery', 'remaining'] as const).map(key => (
+              <MenuRow
+                key={key}
+                theme={theme}
+                label={
+                  {
+                    clock: 'Time',
+                    battery: 'Battery',
+                    remaining: 'Remaining pages and time',
+                  }[key]
+                }
+                selected={settings[key]}
+                onPress={() => update({ [key]: !settings[key] })}
+              />
+            ))}
+          {device &&
+            choices('Orientation', 'orientation', [
+              'auto',
+              'portrait',
+              'landscape',
+            ])}
+          {device && (
+            <MenuRow
+              theme={theme}
+              label="Keep screen awake"
+              selected={settings.awake}
+              onPress={() => update({ awake: !settings.awake })}
+            />
+          )}
           <MenuRow
-            label="Keep screen awake"
             theme={theme}
-            selected={draft.awake}
-            onPress={() => change('awake', !draft.awake)}
+            label="Reset reading settings"
+            onPress={() => {
+              setError('');
+              update(defaults);
+            }}
           />
         </>
       )}
-      <MenuRow
-        theme={theme}
-        label="Reset reading settings"
-        onPress={() => setDraft(defaults)}
-      />
-      <MenuRow
-        theme={theme}
-        label="Apply"
-        accent
-        disabled={!valid || saving}
-        onPress={confirm}
-      />
     </LibrarySheet>
   );
 }
 
-function Slider({
-  label,
-  theme,
-  fraction,
-  value,
-  min,
-  max,
-  adjust,
-  select,
-}: {
-  label: string;
-  theme: Theme;
-  fraction: number;
-  value: number;
-  min: number;
-  max: number;
-  adjust: (direction: number) => void;
-  select: (f: number) => void;
-}) {
-  const [width, setWidth] = useState(0);
-  function pick(x: number) {
-    if (width) select(Math.min(1, Math.max(0, x / width)));
-  }
-  return (
-    <View
-      accessibilityLabel={label}
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityValue={{ min, max, now: Math.max(min, value) }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={e =>
-        adjust(e.nativeEvent.actionName === 'increment' ? 1 : -1)
-      }
-      onLayout={e => setWidth(e.nativeEvent.layout.width)}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={e => pick(e.nativeEvent.locationX)}
-      onResponderMove={e => pick(e.nativeEvent.locationX)}
-      style={styles.track}
-    >
-      <View
-        pointerEvents="none"
-        style={[styles.rail, { backgroundColor: theme.background }]}
-      >
-        <View
-          style={[
-            styles.rail,
-            { width: `${fraction * 100}%`, backgroundColor: theme.accent },
-          ]}
-        />
-        <View
-          style={[
-            styles.knob,
-            {
-              left: fraction * Math.max(0, width - 18),
-              backgroundColor: theme.accent,
-            },
-          ]}
-        />
-      </View>
-    </View>
-  );
-}
 const styles = StyleSheet.create({
-  group: { paddingHorizontal: 10, marginTop: 12 },
+  group: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14 },
   row: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   title: { fontWeight: '600', fontSize: 16, marginBottom: 8 },
   chip: {
     borderRadius: 14,
-    paddingHorizontal: 12,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    paddingHorizontal: 10,
     minHeight: 48,
     justifyContent: 'center',
-  },
-  input: {
-    minHeight: 48,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    marginTop: 8,
-  },
-  track: { minHeight: 48, justifyContent: 'center' },
-  rail: { height: 5, borderRadius: 3 },
-  knob: {
-    width: 18,
-    height: 18,
-    position: 'absolute',
-    top: -6.5,
-    borderRadius: 9,
   },
 });

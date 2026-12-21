@@ -29,7 +29,7 @@ internal class BookReader(private val context: Context, private val pdf: BookPdf
     }
     fun open() = checkNotNull(context.contentResolver.openInputStream(uri))
     when (book.format) {
-      "PDF" -> readPdf(uri, index, result, textOnly)
+      "PDF" -> readPdf(uri, book.version, index, result, textOnly)
       "EPUB" -> {
         val key = Triple(book.id, book.version, uri)
         if (key != epubKey) {
@@ -97,7 +97,19 @@ internal class BookReader(private val context: Context, private val pdf: BookPdf
     }
   }
 
-  private fun readPdf(uri: Uri, index: Int, result: WritableMap, textOnly: Boolean) {
+  private data class CachedPage(val file: File, val info: BookPdfPreviews.Result)
+  private val rendered = LinkedHashMap<Triple<Uri, String, Int>, CachedPage>(12, 0.75f, true)
+
+  private fun readPdf(uri: Uri, version: String, index: Int, result: WritableMap, textOnly: Boolean) {
+    val key = Triple(uri, version, index)
+    val cached = rendered[key]?.takeIf { it.file.isFile }
+    if (cached != null && !textOnly) {
+      result.putInt("count", cached.info.count)
+      cached.file.setLastModified(System.currentTimeMillis())
+      result.putString("imageUri", Uri.fromFile(cached.file).toString())
+      result.putDouble("aspectRatio", cached.info.ratio)
+      return
+    }
     // A negative index asks for information without drawing the page.
     val file = if (index < 0 || textOnly) null else {
       pages.mkdirs()
@@ -110,6 +122,8 @@ internal class BookReader(private val context: Context, private val pdf: BookPdf
       if (file != null) {
         result.putString("imageUri", Uri.fromFile(file).toString())
         result.putDouble("aspectRatio", info.ratio)
+        rendered[key] = CachedPage(file, info)
+        if (rendered.size > 12) rendered.remove(rendered.keys.first())
         pages.listFiles()?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach {
           if (it != file) it.delete()
         }

@@ -1,5 +1,12 @@
 import { QuickPress } from '../components/QuickPress';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -20,14 +27,17 @@ import catalog, {
   type CatalogBook,
 } from '../documents/NativeBookCatalog';
 import type { Theme } from '../theme/themes';
+import { SelectionMenu } from './SelectionMenu';
+import { Pagination } from './pagination';
 import { ProgressControl } from './ProgressControl';
 import { useAnnotations } from './useAnnotations';
 import { UndoBookmark } from '../components/UndoBookmark';
-import { InkTools, useInk } from './PdfInk';
+import { InkTools, useInk } from './BookInk';
 import { displayPercent, location } from './location';
 import type { Bookmark } from './flow';
 import { ReadingFlow } from './ReadingFlow';
 import { readingColors, useReaderPreferences, type Mark } from './preferences';
+import { ReadingBrightness } from './ReadingBrightness';
 import { ReadingSettings } from './ReadingSettings';
 import { Contents, BookSearch, MarkList, MarkEditor } from './ReaderPanels';
 import { ReaderStatus } from './ReaderStatus';
@@ -48,7 +58,13 @@ type Props = {
     openedAt: number,
   ) => void;
 };
-type Panel = 'appearance' | 'contents' | 'marks' | 'edit' | 'search';
+type Panel =
+  | 'brightness'
+  | 'appearance'
+  | 'contents'
+  | 'marks'
+  | 'edit'
+  | 'search';
 
 export function ReaderScreen({
   book,
@@ -57,20 +73,33 @@ export function ReaderScreen({
   onSaved,
   onFinished,
 }: Props) {
-  const { width } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const pdf = book.format === 'PDF';
   const store = useReaderPreferences(book.id);
-  const { settings, update, marks, ready, setWarning } = store;
-  const pageTheme = useMemo(
-    () => readingColors(theme, settings),
-    [theme, settings],
-  );
+  const { update, marks, ready, setWarning, flush } = store;
   const [panel, setPanel] = useState<Panel>();
+  const quickLight = panel === 'brightness';
+  const closePanel = useCallback(() => {
+    flush();
+    setPanel(undefined);
+  }, [flush]);
+  // Keep the slider responsive while a large chapter is reflowing.
+  const deferred = useDeferredValue(store.settings);
+  const settings = panel === 'appearance' ? deferred : store.settings;
+  const [pdfText, setPdfText] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [frame, setFrame] = useState({ width: 0, height: 0 });
+  const pdfPage = pdf && !pdfText;
+  const pageTheme = useMemo(
+    () =>
+      pdfPage
+        ? readingColors(theme, { ...settings, palette: 'Light' })
+        : readingColors(theme, settings),
+    [theme, settings, pdfPage],
+  );
   const [visible, setVisible] = useState(false);
   const ink = useInk(book.id, setWarning);
   const { drawing, setDrawing } = ink;
-  const [pdfText, setPdfText] = useState(false);
-  const [zoom, setZoom] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const [savedSeconds, setSavedSeconds] = useState(book.readSeconds ?? 0);
   const [error, setError] = useState(false);
@@ -88,19 +117,24 @@ export function ReaderScreen({
     progress: book.progress ?? 0,
   });
   const edit = useCallback((mark?: Mark, selection?: Passage) => {
+    setVisible(false);
     setPassage(selection);
     setEditing(mark);
     setPanel('edit');
   }, []);
-  const { current, refresh, toggle, notice, notify } = useAnnotations(
-    book.id,
-    pdf,
-    bookmark,
-    store,
-    edit,
-  );
+  const {
+    current,
+    refresh,
+    toggle,
+    notice,
+    notify,
+    selection,
+    setSelection,
+    dismiss,
+    apply,
+  } = useAnnotations(book.id, pdf, bookmark, store, edit);
   const [status, setStatus] = useState({
-    index: location(target.position).index,
+    pages: { page: 1, total: 1, estimated: !pdf },
     percent: displayPercent(bookmark.current.progress),
   });
   const started = useRef<number | undefined>(undefined);
@@ -124,21 +158,87 @@ export function ReaderScreen({
     };
   }, []);
   const controls =
-    drawing || screenReader || visible || error || saveError || !!store.warning;
-  const gestures = useReadingGestures(pdf && !pdfText, zoom, setZoom, () => {
-    notice?.dismiss();
-    setVisible(v => !v);
-  });
+    drawing ||
+    screenReader ||
+    (visible && !selection) ||
+    error ||
+    saveError ||
+    !!store.warning;
+  const clearSelection = useCallback(() => {
+    if (selection) dismiss();
+  }, [selection, dismiss]);
+  const gestures = useReadingGestures(
+    frame.width || width,
+    pdfPage,
+    () => {
+      if (selection) {
+        dismiss();
+        return;
+      }
+      notice?.dismiss();
+      setVisible(v => !v);
+    },
+    clearSelection,
+  );
+  const { cancelTap, zoom, pinching, reset } = gestures;
+  const startDrag = useCallback(() => {
+    cancelTap();
+    clearSelection();
+  }, [cancelTap, clearSelection]);
+  const editMarkedText = useCallback(
+    (mark: Mark) => {
+      cancelTap();
+      dismiss();
+      edit(mark);
+    },
+    [cancelTap, dismiss, edit],
+  );
+  // Progress updates should redraw the status bar without rebuilding the book.
+  const pageActions = useMemo(
+    () => ({
+      selection,
+      select: setSelection,
+      notify,
+      dragging: setDragging,
+      edit: editMarkedText,
+    }),
+    [selection, setSelection, notify, editMarkedText],
+  );
   const count = section?.count ?? 0;
+  const layoutKey = [
+    width,
+    height,
+    fontScale,
+    settings.font,
+    store.font,
+    settings.size,
+    settings.spacing,
+    settings.paragraph,
+    settings.margin,
+    settings.align,
+  ].join('|');
+  const measures = useRef<{ key: string; pages: Pagination } | undefined>(
+    undefined,
+  );
+  if (count && measures.current?.key !== layoutKey)
+    measures.current = { key: layoutKey, pages: new Pagination(count, pdf) };
+  const pagination = measures.current?.pages;
   const onPosition = useCallback(
     (point: Bookmark) => {
       refresh(point.position);
-      const index = location(point.position).index;
-      const percent = displayPercent(point.progress);
+      const paginationForBook = measures.current?.pages;
+      if (!paginationForBook) return;
+      const percent = displayPercent(
+        paginationForBook.progress(point.position, point.progress),
+      );
+      const pages = paginationForBook.at(point.position, point.progress === 1);
       setStatus(prev =>
-        prev.index === index && prev.percent === percent
+        prev.pages.page === pages.page &&
+        prev.pages.total === pages.total &&
+        prev.pages.estimated === pages.estimated &&
+        prev.percent === percent
           ? prev
-          : { index, percent },
+          : { pages, percent },
       );
     },
     [refresh],
@@ -213,7 +313,9 @@ export function ReaderScreen({
       const now = Date.now();
       started.current = resume ? now : undefined;
       const seconds = Math.max(0, now - start) / 1000;
-      const { position, progress } = bookmark.current;
+      const { position, progress: original } = bookmark.current;
+      const progress =
+        measures.current?.pages.progress(position, original) ?? original;
       busy.current = catalog
         .saveReading(book.id, position, progress, seconds)
         .then(() => {
@@ -264,13 +366,27 @@ export function ReaderScreen({
   }, [leaving, save, close]);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (drawing) setDrawing(false);
-      else if (pdfText) setPdfText(false);
-      else finish();
+      if (quickLight) closePanel();
+      else if (selection) dismiss();
+      else if (drawing) setDrawing(false);
+      else if (pdfText) {
+        reset();
+        setPdfText(false);
+      } else finish();
       return true;
     });
     return () => back.remove();
-  }, [finish, drawing, setDrawing, pdfText]);
+  }, [
+    finish,
+    drawing,
+    setDrawing,
+    pdfText,
+    selection,
+    dismiss,
+    reset,
+    quickLight,
+    closePanel,
+  ]);
 
   const go = useCallback(
     async (position: string, fragment = '') => {
@@ -278,6 +394,7 @@ export function ReaderScreen({
       setPanel(undefined);
       setLeaving(true);
       if (await save(false)) {
+        reset();
         setSection(undefined);
         setError(false);
         setTarget({ position, fragment });
@@ -285,7 +402,7 @@ export function ReaderScreen({
       }
       setLeaving(false);
     },
-    [leaving, save],
+    [leaving, save, reset],
   );
 
   const link = useCallback(
@@ -302,6 +419,7 @@ export function ReaderScreen({
     icon: IconName | undefined,
     action: () => void,
     disabled = false,
+    caption?: string,
   ) {
     return (
       <QuickPress
@@ -319,20 +437,13 @@ export function ReaderScreen({
         ) : (
           <Text style={{ color: theme.accent }}>{label}</Text>
         )}
+        {caption && (
+          <Text style={[styles.caption, { color: theme.text }]}>{caption}</Text>
+        )}
       </QuickPress>
     );
   }
-  const common = { theme, go, close: () => setPanel(undefined) };
-  const zooming = pdf && !pdfText;
-  const size = zooming ? zoom : settings.size;
-  function resize(delta: number) {
-    if (zooming) setZoom(Math.min(4, Math.max(0, zoom + delta)));
-    else
-      update({
-        ...settings,
-        size: Math.min(40, Math.max(12, size + 2 * delta)),
-      });
-  }
+  const common = { theme, go, close: closePanel };
   const atEnd =
     !!section && status.percent === 100 && book.readingStatus !== 'finished';
   function corner() {
@@ -352,9 +463,13 @@ export function ReaderScreen({
         barStyle={theme.dark ? 'light-content' : 'dark-content'}
       />
       <View
-        style={styles.screen}
+        style={[styles.screen, styles.clip]}
+        onLayout={e => {
+          const layout = e.nativeEvent.layout;
+          setFrame({ width: layout.width, height: layout.height });
+        }}
         testID="reader-surface"
-        {...(drawing ? {} : gestures)}
+        {...(drawing || dragging ? {} : gestures.handlers)}
       >
         {error ? (
           <View style={styles.center}>
@@ -366,7 +481,7 @@ export function ReaderScreen({
                 go(positionFor(0)),
               )}
           </View>
-        ) : !section || !ready ? (
+        ) : !section || !ready || !pagination ? (
           <ActivityIndicator
             style={styles.screen}
             color={pageTheme.accent}
@@ -374,10 +489,18 @@ export function ReaderScreen({
           />
         ) : (
           <ReadingFlow
+            pagination={pagination}
+            scroll={gestures.scroll}
+            command={gestures.command}
+            onScale={gestures.nativeScale}
+            locked={dragging || pinching}
+            onDrag={startDrag}
+            actions={pageActions}
             book={book}
             theme={pageTheme}
             zoom={zoom}
-            width={width}
+            frameHeight={frame.height}
+            width={frame.width || width}
             initial={section}
             bookmark={bookmark}
             settings={settings}
@@ -390,14 +513,6 @@ export function ReaderScreen({
           />
         )}
       </View>
-      <ReaderStatus
-        theme={pageTheme}
-        settings={settings}
-        progress={status.percent / 100}
-        pdf={pdf}
-        left={Math.max(0, count - status.index - 1)}
-        seconds={savedSeconds}
-      />
       {!controls && current && !notice?.undo && (
         <View style={[styles.corner, { backgroundColor: pageTheme.surface }]}>
           {corner()}
@@ -408,8 +523,16 @@ export function ReaderScreen({
           {control('Mark as finished', undefined, complete)}
         </View>
       )}
-      {controls && (
+      {controls && panel !== 'appearance' && (
         <>
+          {quickLight && (
+            <QuickPress
+              accessibilityLabel="Close brightness"
+              accessibilityRole="button"
+              style={StyleSheet.absoluteFill}
+              onPress={closePanel}
+            />
+          )}
           <SafeAreaView
             edges={['top']}
             style={[styles.top, { backgroundColor: theme.surface }]}
@@ -422,23 +545,26 @@ export function ReaderScreen({
               >
                 {book.title}
               </Text>
-              {control(
-                'Decrease size',
-                'decrease',
-                () => resize(-1),
-                size <= (zooming ? 0 : 12),
-              )}
-              {control(
-                'Increase size',
-                'create',
-                () => resize(1),
-                size >= (zooming ? 4 : 40),
-              )}
+              {device &&
+                !drawing &&
+                control('Brightness', 'brightness', () => {
+                  if (quickLight) closePanel();
+                  else setPanel('brightness');
+                })}
               {control('Reading settings', 'settings', () =>
                 setPanel('appearance'),
               )}
               {section && !notice?.undo && corner()}
             </View>
+            {quickLight && (
+              <ReadingBrightness
+                theme={theme}
+                value={store.settings.brightness}
+                change={(brightness, preview) =>
+                  update({ brightness }, preview)
+                }
+              />
+            )}
             {saveError && (
               <View style={styles.message}>
                 <Text accessibilityRole="alert" style={{ color: theme.text }}>
@@ -456,7 +582,7 @@ export function ReaderScreen({
               </View>
             )}
           </SafeAreaView>
-          {section && (
+          {section && pagination && !quickLight && (
             <SafeAreaView
               edges={['bottom']}
               style={[styles.bottom, { backgroundColor: theme.surface }]}
@@ -466,25 +592,39 @@ export function ReaderScreen({
               ) : (
                 <>
                   {atEnd && control('Mark as finished', undefined, complete)}
-                  <ProgressControl
-                    theme={theme}
-                    pdf={pdf}
-                    section={section}
-                    index={status.index}
-                    progress={status.percent / 100}
-                    jump={position => {
-                      setReturnTo(bookmark.current.position);
-                      go(position);
-                    }}
-                  />
+                  {settings.status === 'Details' && (
+                    <ReaderStatus
+                      theme={theme}
+                      settings={settings}
+                      progress={status.percent / 100}
+                      pages={status.pages}
+                      seconds={savedSeconds}
+                    />
+                  )}
+                  {settings.status !== 'Hidden' && (
+                    <ProgressControl
+                      theme={theme}
+                      pagination={pagination}
+                      pages={status.pages}
+                      progress={status.percent / 100}
+                      jump={position => {
+                        setReturnTo(bookmark.current.position);
+                        go(position);
+                      }}
+                    />
+                  )}
                   <View style={styles.toolbar}>
                     {returnTo &&
                       control('Back to passage', 'back', () => {
                         go(returnTo);
                         setReturnTo(undefined);
                       })}
-                    {control(pdf ? 'Go to page' : 'Contents', 'documents', () =>
-                      setPanel('contents'),
+                    {control(
+                      pdf ? 'Go to page' : 'Chapters and pages',
+                      'menu',
+                      () => setPanel('contents'),
+                      false,
+                      pdf ? 'Pages' : 'Chapters',
                     )}
                     {control(
                       'Search in book',
@@ -492,9 +632,14 @@ export function ReaderScreen({
                       () => setPanel('search'),
                       !catalog?.readText ||
                         (pdf && Number(Platform.Version) < 35),
+                      'Search',
                     )}
-                    {control('Bookmarks and notes', 'later', () =>
-                      setPanel('marks'),
+                    {control(
+                      'Highlights and notes',
+                      'quotes',
+                      () => setPanel('marks'),
+                      false,
+                      'Highlights',
                     )}
                     {pdf &&
                       Number(Platform.Version) >= 35 &&
@@ -502,30 +647,40 @@ export function ReaderScreen({
                         pdfText ? 'Page view' : 'Text view',
                         undefined,
                         () => {
+                          reset();
                           setPdfText(v => !v);
-                          if (!pdfText && !section.text?.trim())
-                            notify(
-                              'Pages without selectable text stay in page view.',
-                            );
                         },
                       )}
-                    {pdf &&
-                      !pdfText &&
-                      control('Annotate PDF', 'pen', () => {
+                    {control(
+                      'Draw',
+                      'pen',
+                      () => {
                         if (!device?.bindSelection) {
                           setWarning(
                             'Update the Android app to use drawing tools.',
                           );
                           return;
                         }
+                        dismiss();
                         setDrawing(true);
-                      })}
+                      },
+                      false,
+                      'Draw',
+                    )}
                   </View>
                 </>
               )}
             </SafeAreaView>
           )}
         </>
+      )}
+      {selection && !panel && !drawing && !dragging && (
+        <SelectionMenu
+          theme={theme}
+          selection={selection}
+          choose={(action, color) => apply(selection, action, color)}
+          close={dismiss}
+        />
       )}
       <UndoBookmark theme={theme} action={notice?.undo} />
       {notice && (
@@ -548,21 +703,32 @@ export function ReaderScreen({
       {panel === 'appearance' && (
         <ReadingSettings
           theme={theme}
-          pdf={pdf}
-          settings={settings}
-          apply={update}
+          pdf={pdfPage}
+          settings={store.settings}
+          update={update}
+          font={store.font}
           setFont={store.setFont}
-          close={common.close}
+          close={closePanel}
         />
       )}
-      {section && panel === 'contents' && (
-        <Contents {...common} section={section} book={book} />
+      {section && pagination && panel === 'contents' && (
+        <Contents
+          {...common}
+          section={section}
+          book={book}
+          pagination={pagination}
+          bookmarks={marks.filter(m => m.kind === 'bookmark')}
+        />
       )}
       {section && panel === 'search' && (
         <BookSearch {...common} section={section} book={book} />
       )}
       {panel === 'marks' && (
-        <MarkList {...common} marks={marks} edit={edit} create={() => edit()} />
+        <MarkList
+          {...common}
+          marks={marks.filter(m => m.kind !== 'bookmark')}
+          edit={edit}
+        />
       )}
       {panel === 'edit' && (
         <MarkEditor
@@ -571,10 +737,18 @@ export function ReaderScreen({
           position={bookmark.current.position}
           mark={editing}
           passage={passage}
-          save={next => {
+          save={async next => {
             notify('');
             const rest = marks.filter(m => m.id !== editing?.id);
-            return store.saveMarks(next ? [next, ...rest] : rest);
+            const saved = await store.saveMarks(next ? [next, ...rest] : rest);
+            if (saved && !next)
+              notify('Mark deleted.', {
+                hint: 'Restore mark',
+                perform: async () => {
+                  if (await store.saveMarks(marks)) notify('Action cancelled.');
+                },
+              });
+            return saved;
           }}
         />
       )}
@@ -583,6 +757,7 @@ export function ReaderScreen({
 }
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  clip: { overflow: 'hidden' },
   corner: {
     position: 'absolute',
     right: 6,
@@ -616,6 +791,7 @@ const styles = StyleSheet.create({
   },
   top: { position: 'absolute', left: 0, right: 0, top: 0 },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  caption: { fontSize: 11, fontWeight: '500' },
   control: {
     minWidth: 48,
     minHeight: 48,

@@ -8,8 +8,18 @@ resume from the same position on any shelf.
 or All Documents to switch screens or change settings. In **All Documents**,
 use **Choose file** for a single EPUB, PDF,
 FB2, FB2.ZIP, or TXT document.
-Search by filename, title, or author, or filter by format. Swipe anywhere on
-a row to the right to add a book to Library, or to the left to remove it.
+Tap a title or cover to read immediately. Hold it for details and actions.
+The progress line below a cover shows how far you have read. Opening a
+document saves your place and leaves Library membership unchanged.
+
+Search by filename, title, or author. Use **Sort and filter** to combine
+format, Library membership, reading status, and folder. Sort by file name,
+title, author, recently opened, recently added, or file size (largest
+first). **Recently added** uses Android’s file date or the date you
+imported a document manually. Some file providers hide the folder or size.
+Older manual imports may lack an import date.
+
+Swipe anywhere on a row to the right to add a book to Library, or to the left to remove it.
 The row highlights as you drag. Release when **Add** or **Remove** lights
 up, or slide back to cancel. You can also tap **Add to Library** or
 **Remove from Library**. Repeating a swipe shows the current Library status.
@@ -70,47 +80,79 @@ Lavender icon.
 
 Tap a cover to open the full-screen reader. Scroll vertically across
 chapters or PDF pages. Tap the page to show or hide the controls.
-Android Back or **×** saves your position and returns to the Library.
+Android Back or **×** saves your position and returns to the screen you
+opened the book from. All Documents keeps your search, filters and scroll
+position. A document may move or disappear if its reading status changes
+the current sort order or filter.
 The reader also saves periodically and when the app goes into the background.
 **Continue Reading** shows recently opened books in **Reading Now**.
-Drag the progress slider to preview a destination and release to jump.
+The page fills the screen while you read. Tap to reveal the current page,
+percentage and progress slider. Drag the slider to preview a destination
+and release to jump.
 Use **Back to passage** to return. At the end of the book, tap **Mark as
 finished** to move it from Continue Reading to Finished. This keeps your
 position. You can also use **⋮ → Finished** in the Library. **Reading
 Statistics** shows recent books and reading time. Progress and remaining
 time are estimates.
 
-- **Reading settings** controls brightness, orientation, keeping the screen
-  awake and the progress bar, clock and battery indicator. New readers
-  start with a thin progress line. Choose **Hidden** to turn it off.
-  For text, adjust the typeface, size, alignment, spacing, margins and page
-  colors separately from the Library. Import one TTF or OTF font up to
-  16 MB. Applying a new font replaces the previous local copy.
-- **Contents** jumps to a chapter. EPUBs support basic headings, emphasis,
+- Tap the **sun** in the top toolbar to change brightness just for the
+  reader. Tap **Use system brightness** to follow the phone again.
+- **Reading settings** opens with font size, line spacing and page colors
+  for text, or brightness for PDF pages. Tap **−** or **+** for a single
+  step or drag sideways. The entire panel becomes translucent as you adjust
+  settings. You can keep using every control. It returns to full opacity
+  after three seconds of inactivity. Tap outside the panel or tap **Close**
+  to dismiss it and keep your changes.
+- **Page colors** shows each preset in its own paper and text colors.
+  Try Paper, Parchment, Sage, Mist or Midnight. In **Custom**, select
+  **Paper** or **Text**, drag the rainbow strip to choose a hue, then
+  drag across the square to adjust its intensity and brightness. You can
+  also enter a hex color. The last readable pair stays in use while you
+  edit an incomplete color or a combination with too little contrast.
+- **More settings** includes orientation, keeping the screen awake and
+  progress display options. Choose **Hidden** to hide progress even with
+  controls open, or **Details** for time, battery and remaining pages.
+  PDFs use file pages. For text, each screenful counts as a page.
+  The total adjusts to your font, spacing and screen size. An **≈** means
+  that some chapters still have estimated heights.
+  For text, you can also adjust alignment, paragraph spacing and margins.
+  **Typeface** previews Sans serif, Serif, Monospace, Condensed, Serif
+  Mono, Casual and Cursive. The actual fonts depend on your Android device.
+  **Import font** accepts one TTF or OTF up to 16 MB. Importing a new
+  font replaces the previous local copy.
+- **Chapters** jumps to a chapter or page. EPUBs support basic headings, emphasis,
   embedded illustrations, local links and a return action for footnotes.
   Complex publisher CSS and fixed layouts can look different. FB2,
   FB2.ZIP and UTF-8 TXT use text sections.
-- **Go to page** jumps within a PDF. Pinch, double-tap or use the size
-  controls to zoom. Android renders the pages as images. Text extraction
-  requires Android API 35 or later and a PDF with a readable text layer.
-  **Text view** switches to selectable extracted paragraphs where available.
-  Scanned images have no text recognition.
-- **Annotate PDF** opens the drawing tools in page view. Choose a color,
-  line width and tool. Draw on a page, undo or redo strokes, then tap
-  **Done** to resume scrolling. Drawings are stored locally, per page.
-- **Search in book** returns up to 100 matches. Long press a word in
-  selectable text and drag the handles within its paragraph. Android's
-  floating menu offers copy, quote, translation, dictionary lookup,
-  highlighting, underlining, notes, sharing and web search. Some actions
-  appear in the overflow menu.
+- **Pages** jumps within a PDF. Double-tap a PDF to zoom
+  or reset it. The original PDF pages keep their own paper color.
+- Pinch in any format to magnify the page up to 3×. Drag sideways to pan
+  and pinch back to return to the original scale. The font size, spacing,
+  line breaks and page count stay the same. Use **Reading settings** to
+  change typography.
+- Hold a word and drag the selection handles within a text block or PDF
+  page. [PDF selection](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page#selectContent(android.graphics.pdf.models.selection.SelectionBoundary,%20android.graphics.pdf.models.selection.SelectionBoundary))
+  requires Android API 35 or later and a readable text layer. **Text view**
+  shows extracted paragraphs when available. Scans have no text recognition.
+- Pick a color in the floating menu to highlight a passage and save it in
+  **Quotes**. Tap a marked passage to edit its note, change a highlight
+  color or delete the mark. The menu also offers copy, translation,
+  dictionary lookup, underlining, notes, sharing and web search.
+- **Draw** works in every supported format. Choose a color, line width and
+  tool. Draw, undo or redo strokes, then tap **Done** to resume scrolling.
+  Drawings stay local to a PDF page or text section. Freehand drawings
+  can shift relative to words when text wraps differently. Use a text
+  highlight to follow the exact words across layout changes.
+- **Search in book** returns up to 100 matches.
 - **Translate** tries Google Translate first, then another installed
   [Android translation handler](https://developer.android.com/reference/android/content/Intent#ACTION_TRANSLATE).
   Translation, dictionary lookup, sharing and web search send your selection
   to an external app only when you choose that action. Those apps may
   use the internet.
-- The bookmark icon saves or removes your place. It stays visible at a
-  bookmarked position when the controls are hidden. **Bookmarks and notes**
-  groups saved entries by type. Use **☰ → Quotes** to search saved passages
+- Tap the top-right bookmark to save or remove your place. It stays visible
+  at a bookmarked position when the controls are hidden. Find saved places
+  under **Pages** or **Chapters** and marked passages under **Highlights**.
+  Use **☰ → Quotes** to search saved passages
   across Library books, add notes, share, or jump back to the source.
   ArrodeRead keeps annotations separate from the original files.
 

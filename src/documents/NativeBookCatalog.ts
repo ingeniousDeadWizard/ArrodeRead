@@ -5,6 +5,9 @@ export type CatalogBook = {
   uri: string;
   title: string;
   fileTitle?: string;
+  folder?: string;
+  fileSize?: number;
+  fileAddedAt?: number;
   author?: string;
   coverUri?: string;
   needsMetadata?: boolean;
@@ -74,6 +77,14 @@ export interface Spec extends TurboModule {
   shelves(): Promise<Array<CustomShelf>>;
   saveShelf(id: number, name: string, bookIds: Array<string>): Promise<number>;
   deleteShelf(id: number): Promise<void>;
+  selectPdf(
+    id: string,
+    index: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ): Promise<string>;
   readText(id: string, index: number): Promise<string>;
   readSection(id: string, index: number): Promise<BookSection>;
   saveReading(
